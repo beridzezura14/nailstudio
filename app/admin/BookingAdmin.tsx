@@ -905,6 +905,10 @@ export function BookingAdmin() {
             </div>
 
           </div>
+          <div
+            id="admin-toasts"
+            className="pointer-events-none absolute top-full right-4 z-10 mt-3 grid max-h-[calc(100dvh-100%-2rem)] w-[calc(100%-2rem)] max-w-sm gap-2 overflow-y-auto overscroll-contain sm:right-6"
+          />
         </header>
         {passwordOpen && <ChangePasswordDialog onClose={() => setPasswordOpen(false)} />}
 

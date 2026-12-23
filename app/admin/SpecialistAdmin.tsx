@@ -10,6 +10,13 @@ import {
   specialistWorksOnDate,
 } from "@/lib/availability";
 
+const studioDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tbilisi" });
+
+function validDate(value: string) {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 interface Service {
   id: string;
   title: string;
@@ -71,6 +78,8 @@ export function SpecialistAdmin({
   loadError: string;
 }) {
   const { form, setForm, timeOffForm, setTimeOffForm, editingId, setEditingId, loading, setLoading } = draft;
+  const today = studioDate.format(new Date());
+  const earliestEnd = timeOffForm.start_date > today ? timeOffForm.start_date : today;
 
   const resetForm = () => {
     setEditingId(null);
@@ -229,9 +238,19 @@ export function SpecialistAdmin({
   };
 
   const addTimeOff = async () => {
-    if (!editingId || !timeOffForm.start_date || !timeOffForm.end_date) return;
+    if (!editingId) return;
+    const { start_date, end_date } = timeOffForm;
+    if (!validDate(start_date) || !validDate(end_date)) {
+      showToast("სწორად მიუთითეთ დაწყებისა და დასრულების თარიღები.", "error");
+      return;
+    }
+    const currentDate = studioDate.format(new Date());
+    if (start_date < currentDate || end_date < currentDate) {
+      showToast("წარსული თარიღის არჩევა დაუშვებელია.", "error");
+      return;
+    }
 
-    if (timeOffForm.end_date < timeOffForm.start_date) {
+    if (end_date < start_date) {
       showToast("დასრულების თარიღი დაწყებაზე ადრე ვერ იქნება.", "error");
       return;
     }
@@ -388,6 +407,7 @@ export function SpecialistAdmin({
                   </span>
                   <input
                     type="date"
+                    min={today}
                     value={timeOffForm.start_date}
                     onChange={(event) =>
                       setTimeOffForm((current) => ({
@@ -405,6 +425,7 @@ export function SpecialistAdmin({
                   </span>
                   <input
                     type="date"
+                    min={earliestEnd}
                     value={timeOffForm.end_date}
                     onChange={(event) =>
                       setTimeOffForm((current) => ({

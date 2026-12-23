@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ToastPayload, ToastType } from "@/lib/toast";
 
 interface ToastItem {
@@ -53,12 +54,13 @@ export default function ToastHost() {
 
   if (!toasts.length) return null;
 
-  return (
-    <div className="fixed right-4 top-4 z-[140] grid w-[calc(100%-2rem)] max-w-sm gap-2 sm:right-6 sm:top-6">
+  const adminHost = document.getElementById("admin-toasts");
+  const stack = (
+    <div className={adminHost ? "contents" : "pointer-events-none fixed right-4 top-4 z-[140] grid w-[calc(100%-2rem)] max-w-sm gap-2 sm:right-6 sm:top-6"}>
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          className={`flex items-start gap-3 border px-4 py-3 shadow-[0_18px_55px_rgba(21,23,22,0.14)] backdrop-blur ${toastStyles[toast.type]}`}
+          className={`pointer-events-auto flex items-start gap-3 border px-4 py-3 shadow-[0_18px_55px_rgba(21,23,22,0.14)] backdrop-blur ${toastStyles[toast.type]}`}
           role="status"
         >
           <span
@@ -71,4 +73,5 @@ export default function ToastHost() {
       ))}
     </div>
   );
+  return adminHost ? createPortal(stack, adminHost) : stack;
 }

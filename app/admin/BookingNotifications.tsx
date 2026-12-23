@@ -105,7 +105,7 @@ export default function BookingNotifications({ ref, services, specialists }: Pro
         </svg>
       </button>
       {items.length > 0 && createPortal(
-        <div className="fixed top-20 right-4 z-[135] grid max-h-[calc(100dvh-6rem)] w-[calc(100%-2rem)] max-w-sm gap-2 overflow-y-auto overscroll-contain sm:right-6">
+        <div className="contents">
           {items.map((item) => (
             <BookingToast
               key={item.key}
@@ -116,7 +116,7 @@ export default function BookingNotifications({ ref, services, specialists }: Pro
             />
           ))}
         </div>,
-        document.body
+        document.getElementById("admin-toasts")!
       )}
     </>
   );
@@ -138,7 +138,7 @@ function BookingToast({ item, services, specialist, dismiss }: {
   return (
     <article
       role="status"
-      className={`relative border border-l-4 px-4 py-3 text-sm leading-5 break-words transition duration-200 motion-reduce:transition-none starting:translate-x-3 starting:opacity-0 ${
+      className={`pointer-events-auto relative border border-l-4 px-4 py-3 text-sm leading-5 break-words transition duration-200 motion-reduce:transition-none starting:translate-x-3 starting:opacity-0 ${
         created ? "border-green-200 border-l-green-600 bg-green-50 text-green-900"
           : "border-red-200 border-l-red-600 bg-red-50 text-red-900"
       }`}
