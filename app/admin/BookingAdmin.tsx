@@ -366,8 +366,7 @@ export function BookingAdmin() {
 
     const queries = [bookingRows, serviceRows, specialistRows, links, days, timeOff];
     const stop = watchBookingChannel(supabase, "admin-bookings", (channel) => channel
-      .on("postgres_changes", { event: "*", schema: "public", table: "bookings" }, bookingRows)
-      .on("postgres_changes", { event: "*", schema: "public", table: "booking_services" }, bookingRows)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.bookings" }, bookingRows)
       .on("postgres_changes", { event: "*", schema: "public", table: "services" }, serviceRows)
       .on("postgres_changes", { event: "*", schema: "public", table: "specialists" }, specialistRows)
       .on("postgres_changes", { event: "*", schema: "public", table: "specialist_services" }, links)
@@ -577,6 +576,7 @@ export function BookingAdmin() {
       return;
     }
 
+    refreshBookings.current();
     showToast(editingBooking ? "ჯავშანი განახლდა." : "ჯავშანი დაემატა.", "success");
     setSelectedScheduleDateStr(selectedDateStr);
     setScheduleMonthDate(new Date(selectedDateStr));
@@ -647,6 +647,7 @@ export function BookingAdmin() {
       return;
     }
 
+    refreshBookings.current();
     if (editingBooking?.id === id) resetForm();
     showToast("ჯავშანი შესრულებულად მოინიშნა.", "success");
   };
@@ -674,6 +675,7 @@ export function BookingAdmin() {
       return;
     }
 
+    refreshBookings.current();
     if (editingBooking?.id === id) resetForm();
     showToast("ჯავშანი წაიშალა.", "success");
   };
