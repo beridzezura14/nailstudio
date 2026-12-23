@@ -6,6 +6,8 @@ export interface LocalBooking {
   date: string;
   start: string;
   end: string;
+  bookingId?: string;
+  cancellationToken?: string;
 }
 
 // Compare the studio's minute-precision wall times, independent of the device zone.
@@ -20,7 +22,7 @@ export function bookingKey(visit: LocalBooking) {
   return JSON.stringify([visit.date, visit.start, visit.specialist]);
 }
 
-function retained(now: number, addition?: LocalBooking) {
+function retained(now: number, addition?: LocalBooking, cancelledId?: string) {
   const raw = localStorage.getItem(bookingsKey);
   let parsed: unknown;
   try {
@@ -44,7 +46,15 @@ function retained(now: number, addition?: LocalBooking) {
         !time.test(start) || !time.test(end) || start >= end || date + " " + end <= cutoff) continue;
 
     // Allowlist fields even if an object with additional properties is passed in.
-    const visit = { services, specialist, date, start, end };
+    const visit: LocalBooking = { services, specialist, date, start, end };
+    const { bookingId, cancellationToken } = entry;
+    if (typeof bookingId === "string" &&
+        /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(bookingId) &&
+        typeof cancellationToken === "string" && /^[\da-f]{64}$/.test(cancellationToken)) {
+      if (bookingId === cancelledId) continue;
+      visit.bookingId = bookingId;
+      visit.cancellationToken = cancellationToken;
+    }
     unique.set(bookingKey(visit), visit);
   }
   const visits = Array.from(unique.values()).sort((a, b) =>
@@ -57,6 +67,16 @@ function retained(now: number, addition?: LocalBooking) {
     if (serialized !== raw) localStorage.setItem(bookingsKey, serialized);
   }
   return visits;
+}
+
+export function removeCancelledBooking(bookingId: string) {
+  try {
+    retained(Date.now(), undefined, bookingId);
+    window.dispatchEvent(new Event(bookingsKey));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function saveLocalBooking(visit: LocalBooking) {

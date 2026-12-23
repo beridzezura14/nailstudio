@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { bookingKey, bookingsKey, readLocalBookings } from "@/lib/local-bookings";
+import { bookingKey, bookingsKey, readLocalBookings, removeCancelledBooking } from "@/lib/local-bookings";
+import { supabase } from "@/lib/supabase";
+import { showToast } from "@/lib/toast";
 
 const dateLabel = new Intl.DateTimeFormat("ka-GE", {
   timeZone: "Asia/Tbilisi", day: "numeric", month: "long", year: "numeric",
@@ -9,6 +11,11 @@ const dateLabel = new Intl.DateTimeFormat("ka-GE", {
 
 export default function MyBookings() {
   const panel = useRef<HTMLDialogElement>(null);
+  const confirmation = useRef<HTMLDialogElement>(null);
+  const submitting = useRef(false);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
   const [visits, setVisits] = useState<ReturnType<typeof readLocalBookings>>([]);
 
   useEffect(() => {
@@ -39,6 +46,37 @@ export default function MyBookings() {
 
   if (!visits.length) return null;
   const upcoming = visits.filter((visit) => visit.upcoming).length;
+  const selected = selectedId ? visits.find((visit) => visit.bookingId === selectedId) : undefined;
+
+  async function cancelBooking() {
+    if (submitting.current || !selected?.upcoming || !selected.bookingId || !selected.cancellationToken) return;
+    submitting.current = true;
+    setPending(true);
+    setError("");
+    try {
+      const result = await supabase.rpc("cancel_public_booking", {
+        p_booking_id: selected.bookingId,
+        p_token: selected.cancellationToken,
+      });
+      if (result.error) {
+        setError("ჯავშნის გაუქმება ვერ მოხერხდა. სცადეთ მოგვიანებით.");
+        return;
+      }
+      if (result.data !== true) {
+        setError("ჯავშნის გაუქმება შეუძლებელია. დაუკავშირდით სალონს.");
+        return;
+      }
+      confirmation.current?.close();
+      panel.current?.close();
+      const removed = removeCancelledBooking(selected.bookingId);
+      showToast(removed ? "ჯავშანი გაუქმდა." : "ჯავშანი გაუქმდა, მაგრამ მოწყობილობაზე სია ვერ განახლდა.", removed ? "success" : "info");
+    } catch {
+      setError("კავშირის შეცდომა. შეამოწმეთ ინტერნეტი და სცადეთ თავიდან.");
+    } finally {
+      submitting.current = false;
+      setPending(false);
+    }
+  }
 
   return (
     <>
@@ -92,12 +130,55 @@ export default function MyBookings() {
               <p className="mt-2 font-black">{visit.services.join(", ")}</p>
               <p className="mt-1 text-xs text-[#586256]">სპეციალისტი · {visit.specialist}</p>
               {visit.past && <p className="mt-2 text-xs font-bold text-[#586256]">ვიზიტის დრო გასულია</p>}
+              {visit.upcoming && (visit.bookingId && visit.cancellationToken ? (
+                <button
+                  type="button"
+                  className="mt-3 border border-[#c9d2c3] px-3 py-2.5 text-xs font-bold text-[#586256] transition-colors hover:bg-[#eef2ea]"
+                  onClick={() => {
+                    setSelectedId(visit.bookingId);
+                    setError("");
+                    confirmation.current?.showModal();
+                  }}
+                >
+                  ჯავშნის გაუქმება
+                </button>
+              ) : (
+                <p className="mt-2 text-xs leading-5 text-[#586256]">ჯავშნის გაუქმებისთვის დაუკავშირდით სალონს.</p>
+              ))}
             </li>
           ))}
         </ol>
         <p className="border-t border-[#dfe6d8] bg-[#f7f8f5] px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] text-xs leading-5 text-[#586256]">
           ჯავშნები შენახულია ამ მოწყობილობაზე. ჯავშნის შემდგომი ცვლილება ან გაუქმება შესაძლოა აქ არ აისახოს.
         </p>
+      </dialog>
+      <dialog
+        ref={confirmation}
+        aria-labelledby="cancel-booking-title"
+        onCancel={(event) => { if (submitting.current) event.preventDefault(); }}
+        onClose={() => setSelectedId(undefined)}
+        className="pointer-events-auto m-auto w-[calc(100%-2.5rem)] max-w-sm border border-[#c9d2c3] bg-white p-5 text-[#151716] shadow-xl backdrop:bg-[#151716]/50"
+      >
+        <h3 id="cancel-booking-title" className="text-base font-black">ნამდვილად გსურთ ჯავშნის გაუქმება?</h3>
+        {selected && (
+          <p className="mt-3 text-sm font-bold text-[#586256]">
+            {dateLabel.format(new Date(selected.date))} · {selected.start} – {selected.end}
+            <br />{selected.services.join(", ")} · {selected.specialist}
+          </p>
+        )}
+        {error || (!pending && !selected?.upcoming) ? (
+          <p role="alert" className="mt-3 text-xs text-red-700">{error || "ჯავშნის გაუქმება აღარ არის შესაძლებელი."}</p>
+        ) : null}
+        <div className="mt-5 flex flex-wrap justify-end gap-2 text-xs font-black">
+          <button type="button" disabled={pending} onClick={() => confirmation.current?.close()}
+            className="border border-[#c9d2c3] px-5 py-3 hover:bg-[#eef2ea] disabled:opacity-50">
+            არა
+          </button>
+          <button type="button" disabled={pending || !selected?.upcoming} onClick={cancelBooking}
+            className="bg-[#151716] px-4 py-3 text-white hover:bg-[#2f3430] disabled:opacity-50">
+            {pending ? "მიმდინარეობს…" : "დიახ, გაუქმება"}
+          </button>
+        </div>
       </dialog>
     </>
   );

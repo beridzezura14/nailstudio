@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { ServiceAdmin } from "./ServiceAdmin";
+import { createRefresh, useBookingClock, watchBookingChannel } from "@/lib/booking-refresh";
+import { ServiceAdmin, useServiceDraft, type AdminService } from "./ServiceAdmin";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
-import { SpecialistAdmin } from "./SpecialistAdmin";
+import { SpecialistAdmin, useSpecialistDraft, type AdminSpecialist } from "./SpecialistAdmin";
 import {
   BUSINESS_END_MINUTES,
   BUSINESS_START_MINUTES,
@@ -65,28 +67,9 @@ interface Booking {
   archived_at?: string | null;
 }
 
-interface Service {
-  id: string;
-  title: string;
-  duration_minutes: number;
-}
-
-interface Specialist {
-  id: string;
-  name: string;
-  specialist_services: { service_id: string }[];
-}
-
-interface BookingServiceRow {
-  booking_id: string;
-  sort_order: number;
-  services: Service | null;
-}
-
-interface SpecialistWorkingDayRow {
-  specialist_id: string;
-  weekday: number;
-}
+type BookingWithServices = Booking & {
+  booking_services: { service_id: string; sort_order: number }[];
+};
 
 function formatDateString(date: Date) {
   const offset = date.getTimezoneOffset();
@@ -176,12 +159,26 @@ function isBookingCurrent(booking: Booking, todayStr: string, currentMinutes: nu
 
 export function BookingAdmin() {
   const router = useRouter();
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [services, setServices] = useState<Service[]>([]);
-  const [specialists, setSpecialists] = useState<Specialist[]>([]);
-  const [bookingServicesByBookingId, setBookingServicesByBookingId] = useState<
-    Record<string, Service[]>
-  >({});
+  const serviceDraft = useServiceDraft();
+  const specialistDraft = useSpecialistDraft();
+  const [bookings, setBookings] = useState<BookingWithServices[]>([]);
+  const [allServices, setAllServices] = useState<AdminService[]>([]);
+  const [allSpecialists, setAllSpecialists] = useState<AdminSpecialist[]>([]);
+  const [serviceIdsBySpecialistId, setServiceIdsBySpecialistId] = useState<Record<string, string[]>>({});
+  const [readErrors, setReadErrors] = useState<Record<string, boolean>>({});
+  const refreshBookings = useRef<() => void>(() => {});
+  const services = useMemo(() => allServices.filter((s) => s.active), [allServices]);
+  const specialists = useMemo(() => allSpecialists.filter((s) => s.active), [allSpecialists]);
+  const bookingServicesByBookingId = useMemo(() => {
+    const catalog = new Map(allServices.map((service) => [service.id, service]));
+    const groups: Record<string, AdminService[]> = {};
+    for (const booking of bookings) {
+      groups[booking.id] = [...booking.booking_services]
+        .sort((a, b) => a.sort_order - b.sort_order)
+        .flatMap(({ service_id }) => catalog.get(service_id) ?? []);
+    }
+    return groups;
+  }, [allServices, bookings]);
   const [workingDaysBySpecialist, setWorkingDaysBySpecialist] =
     useState<WorkingDaysBySpecialist>({});
   const [timeOffBySpecialist, setTimeOffBySpecialist] =
@@ -219,8 +216,8 @@ export function BookingAdmin() {
     router.replace("/admin/login");
   };
 
-  const today = new Date();
-  const now = new Date();
+  const now = useBookingClock();
+  const today = new Date(now);
   today.setHours(0, 0, 0, 0);
   const todayStr = formatDateString(today);
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
@@ -297,247 +294,94 @@ export function BookingAdmin() {
     currentArchivePage * ARCHIVE_PAGE_SIZE
   );
 
-  const fetchBookings = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("bookings")
-      .select("*")
-      .order("booking_date", { ascending: true })
-      .order("start_time", { ascending: true });
-
-    if (error) {
-      console.error(error);
-      return [];
-    }
-
-    return data ?? [];
-  }, []);
-
-  const fetchServices = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("services")
-      .select("id, title, duration_minutes")
-      .eq("active", true)
-      .order("sort_order", { ascending: true });
-
-    if (error) {
-      console.error(error);
-      return [];
-    }
-
-    return data ?? [];
-  }, []);
-
-  const fetchSpecialists = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("specialists")
-      .select("id, name, specialist_services(service_id)")
-      .eq("active", true)
-      .order("sort_order", { ascending: true });
-
-    if (error) {
-      console.error(error);
-      return [];
-    }
-
-    return data ?? [];
-  }, []);
-
-  const fetchBookingServices = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("booking_services")
-      .select("booking_id, sort_order, services(id, title, duration_minutes)")
-      .order("sort_order", { ascending: true });
-
-    if (error) {
-      return {};
-    }
-
-    return ((data || []) as unknown as BookingServiceRow[]).reduce<
-      Record<string, Service[]>
-    >((groups, row) => {
-      if (!row.services) return groups;
-      groups[row.booking_id] = [...(groups[row.booking_id] || []), row.services];
-      return groups;
-    }, {});
-  }, []);
-
-  const fetchSpecialistAvailability = useCallback(async () => {
-    const [workingDaysResult, timeOffResult] = await Promise.all([
-      supabase.from("specialist_working_days").select("specialist_id, weekday"),
-      supabase
-        .from("specialist_time_off")
-        .select("id, specialist_id, start_date, end_date, reason"),
-    ]);
-
-    const workingDays = ((workingDaysResult.data || []) as SpecialistWorkingDayRow[])
-      .reduce<WorkingDaysBySpecialist>((groups, row) => {
-        groups[row.specialist_id] = [
-          ...(groups[row.specialist_id] || []),
-          row.weekday,
-        ];
-        return groups;
-      }, {});
-
-    const timeOff = ((timeOffResult.data || []) as SpecialistTimeOff[]).reduce<
-      TimeOffBySpecialist
-    >((groups, period) => {
-      groups[period.specialist_id] = [
-        ...(groups[period.specialist_id] || []),
-        period,
-      ];
-      return groups;
-    }, {});
-
-    return { workingDays, timeOff };
-  }, []);
-
-  const refreshBookings = useCallback(async () => {
-    const [bookingData, bookingServiceData] = await Promise.all([
-      fetchBookings(),
-      fetchBookingServices(),
-    ]);
-    setBookings(bookingData);
-    setBookingServicesByBookingId(bookingServiceData);
-  }, [fetchBookings, fetchBookingServices]);
-
   useEffect(() => {
-    let isMounted = true;
+    // A single snapshot prevents booking rows and their links drifting apart.
+    const bookingRows = createRefresh(async (signal) => {
+      const { data } = await supabase.from("bookings")
+        .select("id, client_name, client_phone, booking_date, start_time, end_time, service_id, specialist_id, booking_source, status, completed_at, archived_at, booking_services(service_id, sort_order)")
+        .order("booking_date").order("start_time").abortSignal(signal).throwOnError();
+      return () => setBookings(data as BookingWithServices[]);
+    });
+    refreshBookings.current = bookingRows;
 
-    Promise.all([
-      fetchBookings(),
-      fetchServices(),
-      fetchSpecialists(),
-      fetchBookingServices(),
-      fetchSpecialistAvailability(),
-    ]).then(
-      ([
-        bookingData,
-        serviceData,
-        specialistData,
-        bookingServiceData,
-        availabilityData,
-      ]) => {
-        if (!isMounted) return;
-        setBookings(bookingData);
-        setServices(serviceData);
-        setSpecialists(specialistData);
-        setBookingServicesByBookingId(bookingServiceData);
-        setWorkingDaysBySpecialist(availabilityData.workingDays);
-        setTimeOffBySpecialist(availabilityData.timeOff);
-        setSelectedServiceIds((current) =>
-          current.length ? current : serviceData[0]?.id ? [serviceData[0].id] : []
-        );
-        setSelectedSpecialistId((current) =>
-          current ? current : specialistData[0]?.id || ""
-        );
-      }
+    const failed = (key: string) => () => setReadErrors((prev) => ({ ...prev, [key]: true }));
+    const recovered = (key: string) =>
+      setReadErrors((prev) => prev[key] ? { ...prev, [key]: false } : prev);
+
+    const serviceRows = createRefresh(async (signal) => {
+      const { data } = await supabase.from("services")
+        .select("id, title, description, price, duration_minutes, active, sort_order")
+        .order("sort_order").abortSignal(signal).throwOnError();
+      return () => {
+        recovered("services");
+        setAllServices(data);
+        const first = data.find((item) => item.active);
+        setSelectedServiceIds((ids) => ids.length || !first ? ids : [first.id]);
+      };
+    }, failed("services"));
+
+    const specialistRows = createRefresh(async (signal) => {
+      const { data } = await supabase.from("specialists")
+        .select("id, name, active, sort_order").order("sort_order").abortSignal(signal).throwOnError();
+      return () => {
+        recovered("specialists");
+        setAllSpecialists(data);
+        setSelectedSpecialistId((id) => id || data.find((item) => item.active)?.id || "");
+      };
+    }, failed("specialists"));
+
+    const links = createRefresh(async (signal) => {
+      const { data } = await supabase.from("specialist_services")
+        .select("specialist_id, service_id").abortSignal(signal).throwOnError();
+      const groups: Record<string, string[]> = {};
+      for (const row of data) (groups[row.specialist_id] ??= []).push(row.service_id);
+      return () => {
+        recovered("links");
+        setServiceIdsBySpecialistId(groups);
+      };
+    }, failed("links"));
+
+    const days = createRefresh(async (signal) => {
+      const { data } = await supabase.from("specialist_working_days")
+        .select("specialist_id, weekday").abortSignal(signal).throwOnError();
+      const groups: WorkingDaysBySpecialist = {};
+      for (const row of data) (groups[row.specialist_id] ??= []).push(row.weekday);
+      return () => {
+        recovered("days");
+        setWorkingDaysBySpecialist(groups);
+      };
+    }, failed("days"));
+
+    const timeOff = createRefresh(async (signal) => {
+      const { data } = await supabase.from("specialist_time_off")
+        .select("id, specialist_id, start_date, end_date, reason").order("start_date")
+        .abortSignal(signal).throwOnError();
+      const groups: TimeOffBySpecialist = {};
+      for (const row of data as SpecialistTimeOff[]) (groups[row.specialist_id] ??= []).push(row);
+      return () => {
+        recovered("timeOff");
+        setTimeOffBySpecialist(groups);
+      };
+    }, failed("timeOff"));
+
+    const queries = [bookingRows, serviceRows, specialistRows, links, days, timeOff];
+    const stop = watchBookingChannel(supabase, "admin-bookings", (channel) => channel
+      .on("postgres_changes", { event: "*", schema: "public", table: "bookings" }, bookingRows)
+      .on("postgres_changes", { event: "*", schema: "public", table: "booking_services" }, bookingRows)
+      .on("postgres_changes", { event: "*", schema: "public", table: "services" }, serviceRows)
+      .on("postgres_changes", { event: "*", schema: "public", table: "specialists" }, specialistRows)
+      .on("postgres_changes", { event: "*", schema: "public", table: "specialist_services" }, links)
+      .on("postgres_changes", { event: "*", schema: "public", table: "specialist_working_days" }, days)
+      .on("postgres_changes", { event: "*", schema: "public", table: "specialist_time_off" }, timeOff),
+      () => queries.forEach((query) => query()),
+      () => queries.forEach((query) => query.poll()),
+      bookingRows
     );
-
-    const bookingChannel = supabase
-      .channel("admin-bookings")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "bookings" },
-        () => {
-          refreshBookings();
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "booking_services" },
-        () => {
-          refreshBookings();
-        }
-      )
-      .subscribe();
-
-    const servicesChannel = supabase
-      .channel("admin-services")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "services" },
-        async () => {
-          const serviceData = await fetchServices();
-          setServices(serviceData);
-          refreshBookings();
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "specialists" },
-        async () => {
-          const specialistData = await fetchSpecialists();
-          setSpecialists(specialistData);
-          setSelectedSpecialistId((current) =>
-            current ? current : specialistData[0]?.id || ""
-          );
-          refreshBookings();
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "specialist_services" },
-        async () => {
-          const specialistData = await fetchSpecialists();
-          setSpecialists(specialistData);
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "specialist_working_days" },
-        async () => {
-          const availabilityData = await fetchSpecialistAvailability();
-          setWorkingDaysBySpecialist(availabilityData.workingDays);
-          setTimeOffBySpecialist(availabilityData.timeOff);
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "specialist_time_off" },
-        async () => {
-          const availabilityData = await fetchSpecialistAvailability();
-          setWorkingDaysBySpecialist(availabilityData.workingDays);
-          setTimeOffBySpecialist(availabilityData.timeOff);
-        }
-      )
-      .subscribe();
-
-    const refreshInterval = window.setInterval(() => {
-      refreshBookings();
-    }, 5000);
-
-    const refreshOnFocus = () => {
-      refreshBookings();
-    };
-
-    window.addEventListener("focus", refreshOnFocus);
-
     return () => {
-      isMounted = false;
-      supabase.removeChannel(bookingChannel);
-      supabase.removeChannel(servicesChannel);
-      window.clearInterval(refreshInterval);
-      window.removeEventListener("focus", refreshOnFocus);
+      stop();
+      queries.forEach((query) => query.dispose());
     };
-  }, [
-    fetchBookings,
-    fetchServices,
-    fetchSpecialists,
-    fetchBookingServices,
-    fetchSpecialistAvailability,
-    refreshBookings,
-  ]);
-
-  useEffect(() => {
-    const refreshServices = async () => {
-      const serviceData = await fetchServices();
-      setServices(serviceData);
-      setSelectedServiceIds((current) => current.length ? current : serviceData[0]?.id ? [serviceData[0].id] : []);
-    };
-
-    window.addEventListener("services-updated", refreshServices);
-    return () => window.removeEventListener("services-updated", refreshServices);
-  }, [fetchServices]);
+  }, []);
 
   const bookingsByDate = useMemo(
     () =>
@@ -567,7 +411,7 @@ export function BookingAdmin() {
 
   const eligibleSpecialists = specialists.filter((specialist) =>
     selectedServiceIds.every((id) =>
-      specialist.specialist_services.some((link) => link.service_id === id)
+      serviceIdsBySpecialistId[specialist.id]?.includes(id)
     )
   );
   const selectedDateBookings = formBookingsByDate[selectedDateStr] || [];
@@ -721,7 +565,7 @@ export function BookingAdmin() {
       showToast(getBookingErrorMessage(error), "error");
       if (error.code === "23P01") {
         setSelectedSlot(null);
-        await refreshBookings();
+        refreshBookings.current();
         return;
       }
       if (
@@ -737,7 +581,6 @@ export function BookingAdmin() {
     setSelectedScheduleDateStr(selectedDateStr);
     setScheduleMonthDate(new Date(selectedDateStr));
     resetForm();
-    await refreshBookings();
   };
 
   const startEdit = (booking: Booking) => {
@@ -804,20 +647,7 @@ export function BookingAdmin() {
       return;
     }
 
-    setBookings((current) =>
-      current.map((booking) =>
-        booking.id === id
-          ? {
-              ...booking,
-              status: "completed",
-              completed_at: completedAt,
-              archived_at: completedAt,
-            }
-          : booking
-      )
-    );
     if (editingBooking?.id === id) resetForm();
-    await refreshBookings();
     showToast("ჯავშანი შესრულებულად მოინიშნა.", "success");
   };
 
@@ -844,8 +674,6 @@ export function BookingAdmin() {
       return;
     }
 
-    setBookings(bookings.filter((booking) => booking.id !== id));
-    setBookingServicesByBookingId(({ [id]: _deleted, ...rest }) => rest);
     if (editingBooking?.id === id) resetForm();
     showToast("ჯავშანი წაიშალა.", "success");
   };
@@ -1019,12 +847,13 @@ export function BookingAdmin() {
                     >
                       პაროლის შეცვლა
                     </button>
-                    <a
+                    <Link
                       href="/"
+                      prefetch={false}
                       className="block px-3 py-3 text-[10px] font-black uppercase tracking-[0.14em] text-[#586256] transition-colors hover:bg-[#f2f5ee] hover:text-[#151716]"
                     >
                       მთავარი
-                    </a>
+                    </Link>
                     <button
                       type="button"
                       onClick={handleSignOut}
@@ -1075,13 +904,22 @@ export function BookingAdmin() {
             </div>
           </div>
 
-          <div className={activeAdminSection === "service" ? "block" : "hidden"}>
-            <ServiceAdmin />
-          </div>
+          {activeAdminSection === "service" && (
+            <ServiceAdmin services={allServices} draft={serviceDraft}
+              loadError={readErrors.services ? "სერვისები ვერ ჩაიტვირთა." : ""} />
+          )}
 
-          <div className={activeAdminSection === "specialist" ? "block" : "hidden"}>
-            <SpecialistAdmin />
-          </div>
+          {activeAdminSection === "specialist" && (
+            <SpecialistAdmin
+              draft={specialistDraft}
+              specialists={allSpecialists}
+              services={services}
+              serviceIdsBySpecialistId={serviceIdsBySpecialistId}
+              workingDaysBySpecialist={workingDaysBySpecialist}
+              timeOffBySpecialist={timeOffBySpecialist}
+              loadError={Object.values(readErrors).some(Boolean) ? "სპეციალისტები ვერ ჩაიტვირთა." : ""}
+            />
+          )}
 
           <div className={activeAdminSection === "archive" ? "block" : "hidden"}>
             <section className="border border-[#c9d2c3] bg-white p-4 shadow-[0_15px_40px_rgba(21,23,22,0.02)] sm:p-6">

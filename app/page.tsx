@@ -6,7 +6,6 @@ import HomeGalleryPreview from "./components/HomeGalleryPreview";
 import HomeHero from "./components/HomeHero";
 import Services from "./components/Services";
 import SiteFooter from "./components/SiteFooter";
-import SpecialistsSection from "./components/SpecialistsSection";
 
 export const metadata: Metadata = {
   alternates: {
@@ -23,7 +22,6 @@ export default function Home() {
         <HomeHero />
         <HomeAboutPreview />
         <Services />
-        <SpecialistsSection />
         <HomeGalleryPreview />
         <ContactSection />
       </main>

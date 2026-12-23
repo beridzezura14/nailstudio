@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import BookingForm from "./BookingForm";
 import MyBookings from "./MyBookings";
+import SpecialistsSection, { type Specialist } from "./SpecialistsSection";
+import { createRefresh, watchBookingChannel } from "@/lib/booking-refresh";
+import type { SpecialistTimeOff, TimeOffBySpecialist } from "@/lib/availability";
 import { supabase } from "@/lib/supabase";
 
 const STORAGE_KEY = "nail-studio-selected-services";
@@ -37,6 +40,8 @@ function readStoredServiceIds() {
 }
 
 export default function Services() {
+  const [specialists, setSpecialists] = useState<Specialist[]>([]);
+  const [timeOffBySpecialist, setTimeOffBySpecialist] = useState<TimeOffBySpecialist>({});
   const [services, setServices] = useState<Service[]>([]);
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [selectedBookingSpecialistId, setSelectedBookingSpecialistId] = useState<
@@ -57,55 +62,55 @@ export default function Services() {
   const totalPrice = selectedServices.reduce((sum, service) => sum + service.price, 0);
 
   useEffect(() => {
-    const fetchServices = async () => {
-      const { data, error } = await supabase
-        .from("services")
+    let initialized = false;
+    let specialistIds: string | undefined;
+    const serviceRows = createRefresh(async (signal) => {
+      const { data } = await supabase.from("services")
         .select("id, title, description, price, duration_minutes")
-        .eq("active", true)
-        .order("sort_order", { ascending: true });
+        .eq("active", true).order("sort_order").abortSignal(signal).throwOnError();
+      const available = new Set(data.map((service) => service.id));
+      return () => {
+        const stored = initialized ? null : readStoredServiceIds();
+        initialized = true;
+        setLoadError("");
+        setServices(data);
+        setSelectedServiceIds((current) => {
+          const next = (stored ?? current).filter((id) => available.has(id));
+          return next.length === current.length && next.every((id, i) => current[i] === id)
+            ? current : next;
+        });
+        setSelectionReady(true);
+      };
+    }, () => setLoadError("სერვისების ჩატვირთვა ვერ მოხერხდა."));
 
-      if (error) {
-        setLoadError("სერვისების ჩატვირთვა ვერ მოხერხდა.");
-        return;
-      }
-
-      const fetchedServices = data || [];
-      const availableIds = new Set(fetchedServices.map((service) => service.id));
-      const storedIds = readStoredServiceIds().filter((id) => availableIds.has(id));
-
-      setLoadError("");
-      setServices(fetchedServices);
-      setSelectedServiceIds(storedIds);
-      setSelectionReady(true);
-    };
-
-    fetchServices();
-
-    const channel = supabase
-      .channel("services-list-services")
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.catalog" },
-        () => {
-          fetchServices();
-        }
-      )
-      .subscribe();
-
-    const refreshInterval = window.setInterval(() => {
-      fetchServices();
-    }, 10000);
-
-    const refreshOnFocus = () => {
-      fetchServices();
-    };
-
-    window.addEventListener("focus", refreshOnFocus);
-
+    const daysOff = createRefresh(async (signal) => {
+      const { data } = await supabase.rpc("public_time_off").abortSignal(signal).throwOnError();
+      const groups: TimeOffBySpecialist = {};
+      for (const row of data as SpecialistTimeOff[]) (groups[row.specialist_id] ??= []).push(row);
+      return () => setTimeOffBySpecialist(groups);
+    });
+    const specialistRows = createRefresh(async (signal) => {
+      const { data } = await supabase.from("specialists")
+        .select("id, name").eq("active", true).order("sort_order").abortSignal(signal).throwOnError();
+      const ids = data.map((item) => item.id).sort().join(",");
+      return () => {
+        // Public time-off visibility also changes when a specialist is activated.
+        if (specialistIds !== undefined && specialistIds !== ids) daysOff();
+        specialistIds = ids;
+        setSpecialists(data);
+      };
+    });
+    const queries = [serviceRows, specialistRows, daysOff];
+    const stop = watchBookingChannel(supabase, "public-catalog", (channel) => channel
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.catalog" },
+        () => { serviceRows(); specialistRows(); })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.time_off" }, daysOff),
+      () => queries.forEach((query) => query()),
+      () => queries.forEach((query) => query.poll())
+    );
     return () => {
-      supabase.removeChannel(channel);
-      window.clearInterval(refreshInterval);
-      window.removeEventListener("focus", refreshOnFocus);
+      stop();
+      queries.forEach((query) => query.dispose());
     };
   }, []);
 
@@ -167,6 +172,7 @@ export default function Services() {
   };
 
   return (
+    <>
     <section
       id="services"
       className="bg-[#eef2ea] px-5 py-24 text-[#151716] md:px-10 md:py-32"
@@ -189,7 +195,7 @@ export default function Services() {
           </p>
         </div>
 
-        {loadError ? (
+        {loadError && !services.length ? (
           <p className="border border-[#c9d2c3] bg-white px-5 py-4 text-sm font-bold text-[#586256]">
             {loadError}
           </p>
@@ -321,8 +327,10 @@ export default function Services() {
             </div>
 
             <BookingForm
-              key={`${selectedBookingSpecialistId || "services"}-${selectedServiceIds.join("|")}`}
-              serviceIds={selectedServiceIds}
+              services={services}
+              specialists={specialists}
+              timeOffBySpecialist={timeOffBySpecialist}
+              selectedServiceIds={selectedServiceIds}
               preferredSpecialistId={selectedBookingSpecialistId}
               onServiceIdsChange={setSelectedServiceIds}
               onBooked={() => {
@@ -335,5 +343,7 @@ export default function Services() {
         </div>
       ) : null}
     </section>
+    <SpecialistsSection specialists={specialists} timeOffBySpecialist={timeOffBySpecialist} />
+    </>
   );
 }

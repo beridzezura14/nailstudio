@@ -1,15 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
-import {
-  SpecialistTimeOff,
-  TimeOffBySpecialist,
-  specialistIsTimeOffOnDate,
-} from "@/lib/availability";
-import { supabase } from "@/lib/supabase";
+import { type TimeOffBySpecialist, specialistIsTimeOffOnDate } from "@/lib/availability";
 
-interface Specialist {
+export interface Specialist {
   id: string;
   name: string;
 }
@@ -26,10 +20,10 @@ const specialistImages = [
   "https://images.unsplash.com/photo-1607779097040-26e80aa78e66?auto=format&fit=crop&w=900&q=85",
 ];
 
-export default function SpecialistsSection() {
-  const [specialists, setSpecialists] = useState<Specialist[]>([]);
-  const [timeOffBySpecialist, setTimeOffBySpecialist] =
-    useState<TimeOffBySpecialist>({});
+export default function SpecialistsSection({ specialists, timeOffBySpecialist }: {
+  specialists: Specialist[];
+  timeOffBySpecialist: TimeOffBySpecialist;
+}) {
   const todayStr = formatDateString(new Date());
 
   const handleSpecialistSelect = (specialistId: string) => {
@@ -43,54 +37,6 @@ export default function SpecialistsSection() {
       })
     );
   };
-
-  useEffect(() => {
-    const fetchSpecialists = async () => {
-      const [specialistsResult, timeOffResult] = await Promise.all([
-        supabase
-          .from("specialists")
-          .select("id, name")
-          .eq("active", true)
-          .order("sort_order", { ascending: true }),
-        supabase.rpc("public_time_off"),
-      ]);
-
-      if (specialistsResult.error || timeOffResult.error) return;
-
-      const timeOff = ((timeOffResult.data || []) as SpecialistTimeOff[]).reduce<
-        TimeOffBySpecialist
-      >((groups, period) => {
-        groups[period.specialist_id] = [
-          ...(groups[period.specialist_id] || []),
-          period,
-        ];
-        return groups;
-      }, {});
-
-      setSpecialists(specialistsResult.data || []);
-      setTimeOffBySpecialist(timeOff);
-    };
-
-    fetchSpecialists();
-
-    const channel = supabase
-      .channel("public-specialists")
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.catalog" },
-        fetchSpecialists
-      )
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.time_off" },
-        fetchSpecialists
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, []);
 
   return (
     <section

@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { showToast } from "@/lib/toast";
 
-interface Service {
+export interface AdminService {
   id: string;
   title: string;
   description: string;
@@ -24,70 +24,26 @@ const emptyForm = {
   sort_order: "1",
 };
 
-export function ServiceAdmin() {
-  const [services, setServices] = useState<Service[]>([]);
+export function useServiceDraft() {
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState("");
+  return { form, setForm, editingId, setEditingId, loading, setLoading };
+}
 
-  const fetchServices = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("services")
-      .select("id, title, description, price, duration_minutes, active, sort_order")
-      .order("sort_order", { ascending: true });
-
-    if (error) {
-      return {
-        data: [],
-        error:
-          error.message ||
-          "სერვისები ვერ ჩაიტვირთა. გადაამოწმე, რომ services ცხრილში sort_order სვეტი არსებობს.",
-      };
-    }
-
-    return { data: data ?? [], error: "" };
-  }, []);
-
-  const refreshServices = useCallback(async () => {
-    const result = await fetchServices();
-    setLoadError(result.error);
-    setServices(result.data);
-    window.dispatchEvent(new Event("services-updated"));
-  }, [fetchServices]);
-
-  useEffect(() => {
-    let isMounted = true;
-
-    fetchServices().then((result) => {
-      if (!isMounted) return;
-      setLoadError(result.error);
-      setServices(result.data);
-    });
-
-    const channel = supabase
-      .channel("service-admin-services")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "services" },
-        () => {
-          refreshServices();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      isMounted = false;
-      supabase.removeChannel(channel);
-    };
-  }, [fetchServices, refreshServices]);
+export function ServiceAdmin({ services, draft, loadError }: {
+  services: AdminService[];
+  draft: ReturnType<typeof useServiceDraft>;
+  loadError: string;
+}) {
+  const { form, setForm, editingId, setEditingId, loading, setLoading } = draft;
 
   const resetForm = () => {
     setEditingId(null);
     setForm(emptyForm);
   };
 
-  const startEdit = (service: Service) => {
+  const startEdit = (service: AdminService) => {
     setEditingId(service.id);
     setForm({
       id: service.id,
@@ -129,10 +85,9 @@ export function ServiceAdmin() {
 
     showToast(editingId ? "სერვისი განახლდა." : "სერვისი დაემატა.", "success");
     resetForm();
-    refreshServices();
   };
 
-  const toggleActive = async (service: Service) => {
+  const toggleActive = async (service: AdminService) => {
     const { error } = await supabase
       .from("services")
       .update({ active: !service.active })
@@ -143,11 +98,10 @@ export function ServiceAdmin() {
       return;
     }
 
-    refreshServices();
     showToast(service.active ? "სერვისი დაიმალა." : "სერვისი გამოჩნდა.", "success");
   };
 
-  const deleteService = async (service: Service) => {
+  const deleteService = async (service: AdminService) => {
     if (!confirm(`წავშალო სერვისი: ${service.title}?`)) return;
 
     const { error } = await supabase.from("services").delete().eq("id", service.id);
@@ -158,7 +112,6 @@ export function ServiceAdmin() {
     }
 
     if (editingId === service.id) resetForm();
-    refreshServices();
     showToast("სერვისი წაიშალა.", "success");
   };
 

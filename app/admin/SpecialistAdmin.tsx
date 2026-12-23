@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { showToast } from "@/lib/toast";
 import {
-  SpecialistTimeOff,
   TimeOffBySpecialist,
   WorkingDaysBySpecialist,
   specialistIsTimeOffOnDate,
@@ -16,21 +15,11 @@ interface Service {
   title: string;
 }
 
-interface Specialist {
+export interface AdminSpecialist {
   id: string;
   name: string;
   active: boolean;
   sort_order: number | null;
-}
-
-interface SpecialistServiceRow {
-  specialist_id: string;
-  service_id: string;
-}
-
-interface SpecialistWorkingDayRow {
-  specialist_id: string;
-  weekday: number;
 }
 
 const weekdayOptions = [
@@ -57,16 +46,7 @@ function formatDateString(date: Date) {
   return adjustedDate.toISOString().split("T")[0];
 }
 
-export function SpecialistAdmin() {
-  const [specialists, setSpecialists] = useState<Specialist[]>([]);
-  const [services, setServices] = useState<Service[]>([]);
-  const [serviceIdsBySpecialistId, setServiceIdsBySpecialistId] = useState<
-    Record<string, string[]>
-  >({});
-  const [workingDaysBySpecialist, setWorkingDaysBySpecialist] =
-    useState<WorkingDaysBySpecialist>({});
-  const [timeOffBySpecialist, setTimeOffBySpecialist] =
-    useState<TimeOffBySpecialist>({});
+export function useSpecialistDraft() {
   const [timeOffForm, setTimeOffForm] = useState({
     start_date: "",
     end_date: "",
@@ -75,119 +55,22 @@ export function SpecialistAdmin() {
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState("");
+  return { form, setForm, timeOffForm, setTimeOffForm, editingId, setEditingId, loading, setLoading };
+}
 
-  const fetchSpecialistData = useCallback(async () => {
-    const [
-      specialistsResult,
-      servicesResult,
-      linksResult,
-      workingDaysResult,
-      timeOffResult,
-    ] = await Promise.all([
-      supabase
-        .from("specialists")
-        .select("id, name, active, sort_order")
-        .order("sort_order", { ascending: true }),
-      supabase
-        .from("services")
-        .select("id, title")
-        .eq("active", true)
-        .order("sort_order", { ascending: true }),
-      supabase.from("specialist_services").select("specialist_id, service_id"),
-      supabase.from("specialist_working_days").select("specialist_id, weekday"),
-      supabase
-        .from("specialist_time_off")
-        .select("id, specialist_id, start_date, end_date, reason")
-        .order("start_date", { ascending: true }),
-    ]);
-
-    if (
-      specialistsResult.error ||
-      servicesResult.error ||
-      linksResult.error ||
-      workingDaysResult.error ||
-      timeOffResult.error
-    ) {
-      setLoadError(
-        specialistsResult.error?.message ||
-          servicesResult.error?.message ||
-          linksResult.error?.message ||
-          workingDaysResult.error?.message ||
-          timeOffResult.error?.message ||
-          "სპეციალისტები ვერ ჩაიტვირთა. გაუშვი supabase/add_specialists.sql."
-      );
-      return;
-    }
-
-    const links = ((linksResult.data || []) as SpecialistServiceRow[]).reduce<
-      Record<string, string[]>
-    >((groups, link) => {
-      groups[link.specialist_id] = [
-        ...(groups[link.specialist_id] || []),
-        link.service_id,
-      ];
-      return groups;
-    }, {});
-
-    const workingDays = ((workingDaysResult.data || []) as SpecialistWorkingDayRow[])
-      .reduce<WorkingDaysBySpecialist>((groups, row) => {
-        groups[row.specialist_id] = [
-          ...(groups[row.specialist_id] || []),
-          row.weekday,
-        ];
-        return groups;
-      }, {});
-
-    const timeOff = ((timeOffResult.data || []) as SpecialistTimeOff[]).reduce<
-      TimeOffBySpecialist
-    >((groups, period) => {
-      groups[period.specialist_id] = [
-        ...(groups[period.specialist_id] || []),
-        period,
-      ];
-      return groups;
-    }, {});
-
-    setLoadError("");
-    setSpecialists(specialistsResult.data || []);
-    setServices(servicesResult.data || []);
-    setServiceIdsBySpecialistId(links);
-    setWorkingDaysBySpecialist(workingDays);
-    setTimeOffBySpecialist(timeOff);
-  }, []);
-
-  useEffect(() => {
-    fetchSpecialistData();
-
-    const channel = supabase
-      .channel("specialist-admin")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "specialists" },
-        fetchSpecialistData
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "specialist_services" },
-        fetchSpecialistData
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "specialist_working_days" },
-        fetchSpecialistData
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "specialist_time_off" },
-        fetchSpecialistData
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [fetchSpecialistData]);
+export function SpecialistAdmin({
+  draft, specialists, services, serviceIdsBySpecialistId, workingDaysBySpecialist,
+  timeOffBySpecialist, loadError,
+}: {
+  draft: ReturnType<typeof useSpecialistDraft>;
+  specialists: AdminSpecialist[];
+  services: Service[];
+  serviceIdsBySpecialistId: Record<string, string[]>;
+  workingDaysBySpecialist: WorkingDaysBySpecialist;
+  timeOffBySpecialist: TimeOffBySpecialist;
+  loadError: string;
+}) {
+  const { form, setForm, timeOffForm, setTimeOffForm, editingId, setEditingId, loading, setLoading } = draft;
 
   const resetForm = () => {
     setEditingId(null);
@@ -195,7 +78,7 @@ export function SpecialistAdmin() {
     setTimeOffForm({ start_date: "", end_date: "", reason: "" });
   };
 
-  const startEdit = (specialist: Specialist) => {
+  const startEdit = (specialist: AdminSpecialist) => {
     setEditingId(specialist.id);
     setForm({
       name: specialist.name,
@@ -309,10 +192,9 @@ export function SpecialistAdmin() {
     setLoading(false);
     showToast(editingId ? "სპეციალისტი განახლდა." : "სპეციალისტი დაემატა.", "success");
     resetForm();
-    fetchSpecialistData();
   };
 
-  const toggleActive = async (specialist: Specialist) => {
+  const toggleActive = async (specialist: AdminSpecialist) => {
     const { error } = await supabase
       .from("specialists")
       .update({ active: !specialist.active })
@@ -323,14 +205,13 @@ export function SpecialistAdmin() {
       return;
     }
 
-    fetchSpecialistData();
     showToast(
       specialist.active ? "სპეციალისტი დაიმალა." : "სპეციალისტი გამოჩნდა.",
       "success"
     );
   };
 
-  const deleteSpecialist = async (specialist: Specialist) => {
+  const deleteSpecialist = async (specialist: AdminSpecialist) => {
     if (!confirm(`წავშალო სპეციალისტი: ${specialist.name}?`)) return;
 
     const { error } = await supabase
@@ -344,7 +225,6 @@ export function SpecialistAdmin() {
     }
 
     if (editingId === specialist.id) resetForm();
-    fetchSpecialistData();
     showToast("სპეციალისტი წაიშალა.", "success");
   };
 
@@ -369,7 +249,6 @@ export function SpecialistAdmin() {
     }
 
     setTimeOffForm({ start_date: "", end_date: "", reason: "" });
-    fetchSpecialistData();
     showToast("დასვენების პერიოდი დაემატა.", "success");
   };
 
@@ -383,7 +262,6 @@ export function SpecialistAdmin() {
       return;
     }
 
-    fetchSpecialistData();
     showToast("დასვენების პერიოდი წაიშალა.", "success");
   };
 

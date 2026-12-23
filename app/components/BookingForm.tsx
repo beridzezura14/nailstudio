@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { AvailableSlot, getAvailableSlots } from "@/lib/scheduling";
 import { showToast } from "@/lib/toast";
 import { getBookingErrorMessage } from "@/lib/booking-errors";
+import { createRefresh, useBookingClock, watchBookingChannel } from "@/lib/booking-refresh";
 import { saveLocalBooking } from "@/lib/local-bookings";
 import {
-  SpecialistTimeOff,
   TimeOffBySpecialist,
   WorkingDaysBySpecialist,
   specialistIsTimeOffOnDate,
@@ -47,21 +47,13 @@ interface Specialist {
   name: string;
 }
 
-interface SpecialistServiceRow {
-  specialist_id: string;
-  service_id: string;
-}
-
-interface SpecialistWorkingDayRow {
-  specialist_id: string;
-  weekday: number;
-}
-
 interface BookingFormProps {
-  serviceId?: string | null;
-  serviceIds?: string[];
+  services: Service[];
+  specialists: Specialist[];
+  timeOffBySpecialist: TimeOffBySpecialist;
+  selectedServiceIds: string[];
   preferredSpecialistId?: string | null;
-  onServiceIdsChange?: (serviceIds: string[]) => void;
+  onServiceIdsChange: (serviceIds: string[]) => void;
   onBooked?: () => void;
 }
 
@@ -84,37 +76,30 @@ function formatDuration(minutes: number) {
 }
 
 export default function BookingForm({
-  serviceId = null,
-  serviceIds = [],
+  services,
+  specialists,
+  timeOffBySpecialist,
+  selectedServiceIds,
   preferredSpecialistId = null,
   onServiceIdsChange,
   onBooked,
 }: BookingFormProps) {
-  const [services, setServices] = useState<Service[]>([]);
-  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(
-    serviceIds.length ? serviceIds : serviceId ? [serviceId] : []
-  );
   const [clientName, setClientName] = useState("");
   const [clientPhone, setClientPhone] = useState("");
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDateStr, setSelectedDateStr] = useState("");
   const [selectedSlot, setSelectedSlot] = useState<AvailableSlot | null>(null);
-  const [specialists, setSpecialists] = useState<Specialist[]>([]);
   const [specialistServiceIds, setSpecialistServiceIds] = useState<
     Record<string, string[]>
   >({});
   const [workingDaysBySpecialist, setWorkingDaysBySpecialist] =
     useState<WorkingDaysBySpecialist>({});
-  const [timeOffBySpecialist, setTimeOffBySpecialist] =
-    useState<TimeOffBySpecialist>({});
-  const [selectedSpecialistId, setSelectedSpecialistId] = useState(
-    preferredSpecialistId || ""
-  );
-  const dayRequest = useRef(0);
-  const monthRequest = useRef(0);
-  const [dayBookings, setDayBookings] = useState<BookingRange[] | null>(null);
-  const [monthBookings, setMonthBookings] = useState<Record<string, BookingRange[]>>({});
-  const [loadedMonth, setLoadedMonth] = useState("");
+  const [chosenSpecialist, setSelectedSpecialistId] = useState(preferredSpecialistId || "");
+  const [month, setMonth] = useState<{ key: string; days: Record<string, BookingRange[]> }>();
+  const refreshMonth = useRef<ReturnType<typeof createRefresh> | null>(null);
+  const visibleCatalog = useRef({ services, specialists });
+  const refreshEligibility = useRef<{ links: () => void; days: () => void } | null>(null);
+  const submitting = useRef(false);
   const [loading, setLoading] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
 
@@ -126,6 +111,35 @@ export default function BookingForm({
     (sum, service) => sum + service.duration_minutes,
     0
   );
+  const now = useBookingClock();
+  const todayStr = formatDateString(now);
+  const eligibleSpecialists = useMemo(
+    () =>
+      specialists.filter((specialist) => {
+        const serviceIdsForSpecialist = specialistServiceIds[specialist.id] || [];
+        const isOnVacationToday = specialistIsTimeOffOnDate(
+          specialist.id,
+          timeOffBySpecialist,
+          todayStr
+        );
+
+        return (
+          !isOnVacationToday &&
+          selectedServiceIds.every((id) => serviceIdsForSpecialist.includes(id))
+        );
+      }),
+    [selectedServiceIds, specialistServiceIds, specialists, timeOffBySpecialist, todayStr]
+  );
+
+  const selectedSpecialistId = !selectedServiceIds.length ? ""
+    : eligibleSpecialists.some((s) => s.id === chosenSpecialist)
+      ? chosenSpecialist : eligibleSpecialists[0]?.id || "";
+  const rangeStart = formatDateString(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1));
+  const rangeEnd = formatDateString(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0));
+  const monthKey = selectedSpecialistId + ":" + rangeStart;
+  const monthBookingsLoaded = month?.key === monthKey;
+  const monthBookings = monthBookingsLoaded ? month.days : {};
+  const dayBookings = monthBookingsLoaded ? monthBookings[selectedDateStr] ?? [] : null;
   const selectedDateSpecialistAvailable = useMemo(() => {
     if (!selectedSpecialistId || !selectedDateStr) return false;
 
@@ -142,234 +156,79 @@ export default function BookingForm({
     timeOffBySpecialist,
     workingDaysBySpecialist,
   ]);
-  const availableSlots = useMemo(
-    () =>
-      totalDuration && selectedDateSpecialistAvailable && dayBookings
-        ? getAvailableSlots(dayBookings, totalDuration, undefined, selectedDateStr)
-        : [],
-    [dayBookings, selectedDateSpecialistAvailable, selectedDateStr, totalDuration]
-  );
-  const eligibleSpecialists = useMemo(
-    () =>
-      specialists.filter((specialist) => {
-        const serviceIdsForSpecialist = specialistServiceIds[specialist.id] || [];
-        const isOnVacationToday = specialistIsTimeOffOnDate(
-          specialist.id,
-          timeOffBySpecialist,
-          formatDateString(new Date())
-        );
+  const availableSlots = totalDuration && selectedDateSpecialistAvailable && dayBookings
+    ? getAvailableSlots(dayBookings, totalDuration, undefined, selectedDateStr)
+    : [];
 
-        return (
-          !isOnVacationToday &&
-          selectedServiceIds.every((id) => serviceIdsForSpecialist.includes(id))
-        );
-      }),
-    [selectedServiceIds, specialistServiceIds, specialists, timeOffBySpecialist]
-  );
-
-  const today = new Date();
+  const today = new Date(now);
   today.setHours(0, 0, 0, 0);
 
   const maxDate = new Date();
   maxDate.setMonth(maxDate.getMonth() + 2);
 
-  const currentMonthKey = `${currentDate.getFullYear()}-${currentDate.getMonth()}`;
-  const monthBookingsLoaded = loadedMonth === `${selectedSpecialistId}:${currentMonthKey}`;
-
-  const getMonthRange = useCallback((baseDate: Date) => {
-    const firstDay = new Date(baseDate.getFullYear(), baseDate.getMonth(), 1);
-    const lastDay = new Date(baseDate.getFullYear(), baseDate.getMonth() + 1, 0);
-
-    return {
-      start: formatDateString(firstDay),
-      end: formatDateString(lastDay),
-    };
-  }, []);
-
-  const fetchServices = useCallback(async () => {
-    const { data, error } = await supabase
-      .from("services")
-      .select("id, title, duration_minutes")
-      .eq("active", true)
-      .order("sort_order", { ascending: true });
-
-    if (error) return;
-
-    setServices(data || []);
-    setSelectedServiceIds((current) => {
-      const availableIds = new Set((data || []).map((service) => service.id));
-      const currentAvailable = current.filter((id) => availableIds.has(id));
-      if (currentAvailable.length) return currentAvailable;
-      if (serviceIds.length) return serviceIds.filter((id) => availableIds.has(id));
-      if (serviceId && availableIds.has(serviceId)) return [serviceId];
-      if (preferredSpecialistId) return [];
-      return data?.[0]?.id ? [data[0].id] : [];
-    });
-  }, [preferredSpecialistId, serviceId, serviceIds]);
-
-  const fetchDayBookings = useCallback(async (dateStr: string) => {
-    const request = ++dayRequest.current;
-    if (!selectedSpecialistId) {
-      setDayBookings(null);
-      return;
-    }
-
-    const { data, error } = await supabase.rpc("public_availability", {
-      p_specialist_id: selectedSpecialistId,
-      p_from: dateStr,
-      p_to: dateStr,
-    });
-
-    if (request === dayRequest.current) setDayBookings(error ? null : data || []);
-  }, [selectedSpecialistId]);
-
-  const fetchMonthBookings = useCallback(
-    async (baseDate: Date) => {
-      const request = ++monthRequest.current;
-      if (!selectedSpecialistId) {
-        setMonthBookings({});
-        setLoadedMonth("");
-        return;
-      }
-
-      const range = getMonthRange(baseDate);
-      const { data, error } = await supabase.rpc("public_availability", {
-        p_specialist_id: selectedSpecialistId,
-        p_from: range.start,
-        p_to: range.end,
-      });
-
-      if (request !== monthRequest.current) return;
-      if (error) {
-        setLoadedMonth("");
-        return;
-      }
-
-      const intervals = (data || []) as (BookingRange & { booking_date: string })[];
-      const groupedBookings = intervals.reduce<Record<string, BookingRange[]>>(
-        (groups, booking) => {
-          groups[booking.booking_date] = [
-            ...(groups[booking.booking_date] || []),
-            {
-              start_time: booking.start_time,
-              end_time: booking.end_time,
-            },
-          ];
-          return groups;
-        },
-        {}
-      );
-
-      setMonthBookings(groupedBookings);
-      setLoadedMonth(`${selectedSpecialistId}:${baseDate.getFullYear()}-${baseDate.getMonth()}`);
-    },
-    [getMonthRange, selectedSpecialistId]
-  );
-
-  const fetchSpecialists = useCallback(async () => {
-    const [specialistsResult, linksResult, workingDaysResult, timeOffResult] =
-      await Promise.all([
-      supabase
-        .from("specialists")
-        .select("id, name")
-        .eq("active", true)
-        .order("sort_order", { ascending: true }),
-      supabase.from("specialist_services").select("specialist_id, service_id"),
-      supabase.from("specialist_working_days").select("specialist_id, weekday"),
-      supabase.rpc("public_time_off"),
-    ]);
-
-    if (specialistsResult.error || linksResult.error || workingDaysResult.error || timeOffResult.error) return;
-
-    const links = ((linksResult.data || []) as SpecialistServiceRow[]).reduce<
-      Record<string, string[]>
-    >((groups, link) => {
-      groups[link.specialist_id] = [
-        ...(groups[link.specialist_id] || []),
-        link.service_id,
-      ];
-      return groups;
-    }, {});
-
-    const workingDays = ((workingDaysResult.data || []) as SpecialistWorkingDayRow[])
-      .reduce<WorkingDaysBySpecialist>((groups, row) => {
-        groups[row.specialist_id] = [
-          ...(groups[row.specialist_id] || []),
-          row.weekday,
-        ];
-        return groups;
-      }, {});
-
-    const timeOff = ((timeOffResult.data || []) as SpecialistTimeOff[]).reduce<
-      TimeOffBySpecialist
-    >((groups, period) => {
-      groups[period.specialist_id] = [
-        ...(groups[period.specialist_id] || []),
-        period,
-      ];
-      return groups;
-    }, {});
-
-    setSpecialists(specialistsResult.data || []);
-    setSpecialistServiceIds(links);
-    setWorkingDaysBySpecialist(workingDays);
-    setTimeOffBySpecialist(timeOff);
-  }, []);
-
   useEffect(() => {
-    fetchServices();
-    fetchSpecialists();
-
-    const channel = supabase
-      .channel("booking-form-services")
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.catalog" },
-        () => {
-          fetchServices();
-          fetchSpecialists();
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "specialist_services" },
-        () => {
-          fetchSpecialists();
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "specialist_working_days" },
-        () => {
-          fetchSpecialists();
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.time_off" },
-        () => {
-          fetchSpecialists();
-        }
-      )
-      .subscribe();
-
+    if (!selectedSpecialistId) return;
+    const request = createRefresh(async (signal) => {
+      const { data } = await supabase.rpc("public_availability", {
+        p_specialist_id: selectedSpecialistId, p_from: rangeStart, p_to: rangeEnd,
+      }).abortSignal(signal).throwOnError();
+      const days: Record<string, BookingRange[]> = {};
+      for (const row of data as (BookingRange & { booking_date: string })[]) {
+        (days[row.booking_date] ??= []).push(row);
+      }
+      return () => setMonth({ key: monthKey, days });
+    });
+    refreshMonth.current = request;
+    request();
     return () => {
-      supabase.removeChannel(channel);
+      refreshMonth.current = null;
+      request.dispose();
     };
-  }, [fetchServices, fetchSpecialists]);
+  }, [selectedSpecialistId, monthKey, rangeStart, rangeEnd]);
 
   useEffect(() => {
-    const selectedSpecialistIsAvailable = eligibleSpecialists.some(
-      (specialist) => specialist.id === selectedSpecialistId
+    const links = createRefresh(async (signal) => {
+      const { data } = await supabase.from("specialist_services")
+        .select("specialist_id, service_id").abortSignal(signal).throwOnError();
+      const groups: Record<string, string[]> = {};
+      for (const row of data) (groups[row.specialist_id] ??= []).push(row.service_id);
+      return () => setSpecialistServiceIds(groups);
+    });
+    const days = createRefresh(async (signal) => {
+      const { data } = await supabase.from("specialist_working_days")
+        .select("specialist_id, weekday").abortSignal(signal).throwOnError();
+      const groups: WorkingDaysBySpecialist = {};
+      for (const row of data) (groups[row.specialist_id] ??= []).push(row.weekday);
+      return () => setWorkingDaysBySpecialist(groups);
+    });
+    refreshEligibility.current = { links, days };
+    const refresh = () => refreshMonth.current?.();
+    const stop = watchBookingChannel(supabase, "booking-form", (channel) => channel
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.bookings" }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "specialist_services" }, links)
+      .on("postgres_changes", { event: "*", schema: "public", table: "specialist_working_days" }, days),
+      () => { links(); days(); refresh(); },
+      () => { links.poll(); days.poll(); refreshMonth.current?.poll(); },
+      refresh
     );
+    return () => {
+      stop();
+      refreshEligibility.current = null;
+      links.dispose();
+      days.dispose();
+    };
+  }, []);
 
-    if (selectedSpecialistIsAvailable) return;
-
-    setSelectedSpecialistId(eligibleSpecialists[0]?.id || "");
-    setSelectedDateStr("");
-    setSelectedSlot(null);
-    setCurrentStep(1);
-  }, [eligibleSpecialists, selectedSpecialistId]);
+  // RLS can reveal existing links/days when an inactive row becomes active.
+  useEffect(() => {
+    const previous = visibleCatalog.current;
+    const newSpecialist = specialists.some((s) => !previous.specialists.some((old) => old.id === s.id));
+    if (newSpecialist || services.some((s) => !previous.services.some((old) => old.id === s.id))) {
+      refreshEligibility.current?.links();
+    }
+    if (newSpecialist) refreshEligibility.current?.days();
+    visibleCatalog.current = { services, specialists };
+  }, [services, specialists]);
 
   useEffect(() => {
     if (!preferredSpecialistId || selectedServiceIds.length || !services.length) {
@@ -383,8 +242,7 @@ export default function BookingForm({
 
     if (!firstPreferredService) return;
 
-    setSelectedServiceIds([firstPreferredService.id]);
-    onServiceIdsChange?.([firstPreferredService.id]);
+    onServiceIdsChange([firstPreferredService.id]);
   }, [
     onServiceIdsChange,
     preferredSpecialistId,
@@ -393,78 +251,15 @@ export default function BookingForm({
     specialistServiceIds,
   ]);
 
-  useEffect(() => {
-    if (!preferredSpecialistId) return;
-    if (!eligibleSpecialists.some((specialist) => specialist.id === preferredSpecialistId)) {
-      return;
-    }
-
-    setSelectedSpecialistId(preferredSpecialistId);
-  }, [eligibleSpecialists, preferredSpecialistId]);
-
-  useEffect(() => {
-    if (!selectedDateStr) return;
-
-    if (!selectedDateSpecialistAvailable) {
-      setSelectedDateStr("");
-      setSelectedSlot(null);
-      setCurrentStep(1);
-      return;
-    }
-
-    fetchDayBookings(selectedDateStr);
-
-    const channel = supabase
-      .channel(`booking-form-bookings-${selectedDateStr}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.bookings" },
-        () => {
-          fetchDayBookings(selectedDateStr);
-        }
-      )
-      .subscribe();
-
-    const refreshInterval = window.setInterval(() => {
-      fetchDayBookings(selectedDateStr);
-    }, 5000);
-
-    const refreshOnFocus = () => {
-      fetchDayBookings(selectedDateStr);
-    };
-
-    window.addEventListener("focus", refreshOnFocus);
-
-    return () => {
-      supabase.removeChannel(channel);
-      window.clearInterval(refreshInterval);
-      window.removeEventListener("focus", refreshOnFocus);
-    };
-  }, [fetchDayBookings, selectedDateSpecialistAvailable, selectedDateStr]);
-
-  useEffect(() => {
-    fetchMonthBookings(currentDate);
-
-    const channel = supabase
-      .channel(`booking-form-month-${currentMonthKey}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.bookings" },
-        () => {
-          fetchMonthBookings(currentDate);
-        }
-      )
-      .subscribe();
-
-    const refreshInterval = window.setInterval(() => {
-      fetchMonthBookings(currentDate);
-    }, 10000);
-
-    return () => {
-      supabase.removeChannel(channel);
-      window.clearInterval(refreshInterval);
-    };
-  }, [currentDate, currentMonthKey, fetchMonthBookings]);
+  if (selectedDateStr && (!selectedDateSpecialistAvailable || chosenSpecialist !== selectedSpecialistId)) {
+    setSelectedDateStr("");
+    setSelectedSlot(null);
+    setCurrentStep(1);
+  } else if (selectedSlot && monthBookingsLoaded && !loading &&
+    !availableSlots.some((slot) => slot.start === selectedSlot.start && slot.end === selectedSlot.end)) {
+    setSelectedSlot(null);
+    setCurrentStep(2);
+  }
 
   const getDaysInMonth = () => {
     const year = currentDate.getFullYear();
@@ -484,7 +279,7 @@ export default function BookingForm({
   };
 
   const handleMonthChange = (direction: "next" | "prev") => {
-    const newDate = new Date(currentDate);
+    const newDate = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
     newDate.setMonth(newDate.getMonth() + (direction === "next" ? 1 : -1));
 
     if (
@@ -492,6 +287,8 @@ export default function BookingForm({
       newDate <= maxDate
     ) {
       setCurrentDate(newDate);
+      setSelectedDateStr("");
+      setSelectedSlot(null);
     }
   };
 
@@ -503,8 +300,7 @@ export default function BookingForm({
       ? selectedServiceIds.filter((item) => item !== id)
       : [...selectedServiceIds, id];
 
-    setSelectedServiceIds(next);
-    onServiceIdsChange?.(next);
+    onServiceIdsChange(next);
     setSelectedSpecialistId("");
     setSelectedDateStr("");
     setSelectedSlot(null);
@@ -514,6 +310,7 @@ export default function BookingForm({
   const handleBooking = async (event: React.FormEvent) => {
     event.preventDefault();
     if (
+      submitting.current ||
       !selectedDateStr ||
       !selectedSlot ||
       !selectedSpecialistId ||
@@ -542,8 +339,9 @@ export default function BookingForm({
       return;
     }
 
+    submitting.current = true;
     setLoading(true);
-    const { error } = await supabase.rpc("create_public_booking", {
+    const { data, error } = await supabase.rpc("create_public_booking", {
       p_service_id: primaryService.id,
       p_specialist_id: selectedSpecialistId,
       p_client_name: clientName,
@@ -554,6 +352,7 @@ export default function BookingForm({
       p_service_ids: selectedServiceIds,
     });
 
+    submitting.current = false;
     setLoading(false);
 
     if (error) {
@@ -561,10 +360,7 @@ export default function BookingForm({
       if (error.code === "23P01") {
         setSelectedSlot(null);
         setCurrentStep(2);
-        await Promise.all([
-          fetchDayBookings(selectedDateStr),
-          fetchMonthBookings(currentDate),
-        ]);
+        refreshMonth.current?.();
         return;
       }
       if (
@@ -581,6 +377,8 @@ export default function BookingForm({
     const specialist = specialists.find((item) => item.id === selectedSpecialistId);
     if (specialist) {
       saveLocalBooking({
+        bookingId: data?.booking_id,
+        cancellationToken: data?.cancellation_token,
         services: selectedServices.map((service) => service.title),
         specialist: specialist.name,
         date: selectedDateStr,
@@ -589,10 +387,6 @@ export default function BookingForm({
       });
     }
     showToast("ჯავშანი წარმატებით დაფიქსირდა!", "success");
-    setDayBookings([
-      ...(dayBookings ?? []),
-      { start_time: selectedSlot.start, end_time: selectedSlot.end },
-    ]);
     setSelectedSlot(null);
     setClientName("");
     setClientPhone("");
@@ -818,7 +612,7 @@ export default function BookingForm({
                     disabled={isDisabled}
                     onClick={() => {
                       if (isDisabled) return;
-                      setDayBookings(null);
+                      setSelectedSpecialistId(selectedSpecialistId);
                       setSelectedDateStr(dateStr);
                       setSelectedSlot(null);
                       setCurrentStep(2);
