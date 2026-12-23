@@ -367,10 +367,11 @@ export function BookingAdmin() {
     const queries = [bookingRows, serviceRows, specialistRows, links, days, timeOff];
     const stop = watchBookingChannel(supabase, "admin-bookings", (channel) => channel
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.bookings" }, bookingRows)
-      .on("postgres_changes", { event: "*", schema: "public", table: "services" }, serviceRows)
-      .on("postgres_changes", { event: "*", schema: "public", table: "specialists" }, specialistRows)
-      .on("postgres_changes", { event: "*", schema: "public", table: "specialist_services" }, links)
-      .on("postgres_changes", { event: "*", schema: "public", table: "specialist_working_days" }, days)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.catalog" },
+        () => { serviceRows(); specialistRows(); links(); })
+      // Specialist saves replace service links after the catalog update, before working days.
+      .on("postgres_changes", { event: "*", schema: "public", table: "specialist_working_days" },
+        () => { days(); links(); })
       .on("postgres_changes", { event: "*", schema: "public", table: "specialist_time_off" }, timeOff),
       () => queries.forEach((query) => query()),
       () => queries.forEach((query) => query.poll()),
