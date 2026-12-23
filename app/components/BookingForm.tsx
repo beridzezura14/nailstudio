@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { AvailableSlot, getAvailableSlots } from "@/lib/scheduling";
 import { showToast } from "@/lib/toast";
 import { getBookingErrorMessage } from "@/lib/booking-errors";
+import { saveLocalBooking } from "@/lib/local-bookings";
 import {
   SpecialistTimeOff,
   TimeOffBySpecialist,
@@ -577,6 +578,16 @@ export default function BookingForm({
       return;
     }
 
+    const specialist = specialists.find((item) => item.id === selectedSpecialistId);
+    if (specialist) {
+      saveLocalBooking({
+        services: selectedServices.map((service) => service.title),
+        specialist: specialist.name,
+        date: selectedDateStr,
+        start: selectedSlot.start,
+        end: selectedSlot.end,
+      });
+    }
     showToast("ჯავშანი წარმატებით დაფიქსირდა!", "success");
     setDayBookings([
       ...(dayBookings ?? []),

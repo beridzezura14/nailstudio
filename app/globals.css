@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+body:has(#my-bookings-trigger) footer {
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+}
+
+body:has(#my-bookings-trigger + dialog[open]) {
+  overflow: hidden;
+}
+
 html {
   scroll-behavior: smooth;
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import BookingForm from "./BookingForm";
+import MyBookings from "./MyBookings";
 import { supabase } from "@/lib/supabase";
 
 const STORAGE_KEY = "nail-studio-selected-services";
@@ -244,8 +245,10 @@ export default function Services() {
         )}
       </div>
 
+      <div hidden={bookingOpen} className="pointer-events-none fixed right-5 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-[70] flex w-[calc(100%-2.5rem)] max-w-md flex-col items-end gap-3">
+        <MyBookings />
       {selectedServices.length > 0 && !bookingOpen ? (
-        <div className="fixed bottom-5 right-5 z-[70] w-[calc(100%-2.5rem)] max-w-md border border-[#c9d2c3] bg-white p-4 shadow-[0_18px_60px_rgba(21,23,22,0.18)]">
+        <div className="pointer-events-auto max-h-[calc(100dvh-8rem)] w-full overflow-y-auto border border-[#c9d2c3] bg-white p-4 shadow-[0_18px_60px_rgba(21,23,22,0.18)]">
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-[10px] font-black uppercase tracking-[0.28em] text-[#7b8a67]">
@@ -284,6 +287,8 @@ export default function Services() {
           </button>
         </div>
       ) : null}
+
+      </div>
 
       {(selectedServices.length > 0 || selectedBookingSpecialistId) && bookingOpen ? (
         <div
