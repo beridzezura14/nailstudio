@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { createRefresh, useBookingClock, watchBookingChannel } from "@/lib/booking-refresh";
+import { createBookingTracker } from "@/lib/booking-notifications";
+import BookingNotifications, { type BookingNotificationHandle } from "./BookingNotifications";
 import { ServiceAdmin, useServiceDraft, type AdminService } from "./ServiceAdmin";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
 import { SpecialistAdmin, useSpecialistDraft, type AdminSpecialist } from "./SpecialistAdmin";
@@ -167,6 +169,7 @@ export function BookingAdmin() {
   const [serviceIdsBySpecialistId, setServiceIdsBySpecialistId] = useState<Record<string, string[]>>({});
   const [readErrors, setReadErrors] = useState<Record<string, boolean>>({});
   const refreshBookings = useRef<() => void>(() => {});
+  const notifications = useRef<BookingNotificationHandle>(null);
   const services = useMemo(() => allServices.filter((s) => s.active), [allServices]);
   const specialists = useMemo(() => allSpecialists.filter((s) => s.active), [allSpecialists]);
   const bookingServicesByBookingId = useMemo(() => {
@@ -296,11 +299,17 @@ export function BookingAdmin() {
 
   useEffect(() => {
     // A single snapshot prevents booking rows and their links drifting apart.
+    const trackBookings = createBookingTracker();
     const bookingRows = createRefresh(async (signal) => {
-      const { data } = await supabase.from("bookings")
-        .select("id, client_name, client_phone, booking_date, start_time, end_time, service_id, specialist_id, booking_source, status, completed_at, archived_at, booking_services(service_id, sort_order)")
+      const { data, count } = await supabase.from("bookings")
+        .select("id, client_name, client_phone, booking_date, start_time, end_time, service_id, specialist_id, booking_source, status, completed_at, archived_at, booking_services(service_id, sort_order)", { count: "exact" })
         .order("booking_date").order("start_time").abortSignal(signal).throwOnError();
-      return () => setBookings(data as BookingWithServices[]);
+      return () => {
+        const snapshot = data as BookingWithServices[];
+        setBookings(snapshot);
+        const changes = trackBookings(snapshot, count);
+        if (changes.length) notifications.current?.show(changes);
+      };
     });
     refreshBookings.current = bookingRows;
 
@@ -578,7 +587,7 @@ export function BookingAdmin() {
     }
 
     refreshBookings.current();
-    showToast(editingBooking ? "ჯავშანი განახლდა." : "ჯავშანი დაემატა.", "success");
+    if (editingBooking) showToast("ჯავშანი განახლდა.", "success");
     setSelectedScheduleDateStr(selectedDateStr);
     setScheduleMonthDate(new Date(selectedDateStr));
     resetForm();
@@ -678,7 +687,9 @@ export function BookingAdmin() {
 
     refreshBookings.current();
     if (editingBooking?.id === id) resetForm();
-    showToast("ჯავშანი წაიშალა.", "success");
+    if (bookings.find((booking) => booking.id === id)?.status !== "scheduled") {
+      showToast("ჯავშანი წაიშალა.", "success");
+    }
   };
 
   const exportBookingsToCsv = () => {
@@ -788,6 +799,7 @@ export function BookingAdmin() {
             </div>
 
             <div className="flex shrink-0 justify-end">
+              <BookingNotifications ref={notifications} services={allServices} specialists={allSpecialists} />
               <div className="relative">
                 <button
                   type="button"

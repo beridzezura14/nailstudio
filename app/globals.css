@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* Keep form text large enough to prevent iOS Safari from zooming on focus. */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1rem);
+  }
+}
+
 body:has(#my-bookings-trigger) footer {
   padding-bottom: calc(6rem + env(safe-area-inset-bottom));
 }
