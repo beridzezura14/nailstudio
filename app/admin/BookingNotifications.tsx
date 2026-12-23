@@ -17,7 +17,7 @@ function chime(context: AudioContext | null) {
     const start = context.currentTime;
     tone.frequency.value = 740;
     volume.gain.setValueAtTime(0, start);
-    volume.gain.linearRampToValueAtTime(0.045, start + 0.015);
+    volume.gain.linearRampToValueAtTime(0.0675, start + 0.015);
     volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
     tone.connect(volume).connect(context.destination);
     tone.start(start);

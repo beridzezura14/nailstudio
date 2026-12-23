@@ -315,7 +315,7 @@ export function BookingAdmin() {
 
     const failed = (key: string) => () => setReadErrors((prev) => ({ ...prev, [key]: true }));
     const recovered = (key: string) =>
-      setReadErrors((prev) => prev[key] ? { ...prev, [key]: false } : prev);
+      setReadErrors((prev) => prev[key] === false ? prev : { ...prev, [key]: false });
 
     const serviceRows = createRefresh(async (signal) => {
       const { data } = await supabase.from("services")
@@ -351,8 +351,12 @@ export function BookingAdmin() {
     }, failed("links"));
 
     const days = createRefresh(async (signal) => {
-      const { data } = await supabase.from("specialist_working_days")
-        .select("specialist_id, weekday").abortSignal(signal).throwOnError();
+      const { data, count } = await supabase.from("specialist_working_days")
+        .select("specialist_id, weekday", { count: "exact" }).abortSignal(signal).throwOnError();
+      if (count !== data.length || data.some((row) => !row.specialist_id ||
+        !Number.isInteger(row.weekday) || row.weekday < 0 || row.weekday > 6)) {
+        throw new Error("Incomplete working days");
+      }
       const groups: WorkingDaysBySpecialist = {};
       for (const row of data) (groups[row.specialist_id] ??= []).push(row.weekday);
       return () => {
@@ -362,9 +366,13 @@ export function BookingAdmin() {
     }, failed("days"));
 
     const timeOff = createRefresh(async (signal) => {
-      const { data } = await supabase.from("specialist_time_off")
-        .select("id, specialist_id, start_date, end_date, reason").order("start_date")
+      const { data, count } = await supabase.from("specialist_time_off")
+        .select("id, specialist_id, start_date, end_date, reason", { count: "exact" }).order("start_date")
         .abortSignal(signal).throwOnError();
+      if (count !== data.length || data.some((row) => !row.specialist_id ||
+        !row.start_date || !row.end_date || row.start_date > row.end_date)) {
+        throw new Error("Incomplete time off");
+      }
       const groups: TimeOffBySpecialist = {};
       for (const row of data as SpecialistTimeOff[]) (groups[row.specialist_id] ??= []).push(row);
       return () => {
@@ -381,7 +389,7 @@ export function BookingAdmin() {
       // Specialist saves replace service links after the catalog update, before working days.
       .on("postgres_changes", { event: "*", schema: "public", table: "specialist_working_days" },
         () => { days(); links(); })
-      .on("postgres_changes", { event: "*", schema: "public", table: "specialist_time_off" }, timeOff),
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.time_off" }, timeOff),
       () => queries.forEach((query) => query()),
       () => queries.forEach((query) => query.poll()),
       bookingRows
@@ -424,29 +432,38 @@ export function BookingAdmin() {
     )
   );
   const selectedDateBookings = formBookingsByDate[selectedDateStr] || [];
+  // An empty successful schedule is valid. Undefined means the first read is pending.
+  const scheduleNotice = readErrors.days || readErrors.timeOff
+    ? "განრიგი ვერ ჩაიტვირთა"
+    : readErrors.days === undefined || readErrors.timeOff === undefined
+    ? "განრიგი იტვირთება…"
+    : "";
+
+  function unavailableLabel(id: string, date: Date, day: string) {
+    if (!id || !day) return "";
+    if (scheduleNotice) return scheduleNotice;
+    if (specialistWorksOnDate(id, date, workingDaysBySpecialist, timeOffBySpecialist, day)) return "";
+    if (!specialistIsTimeOffOnDate(id, timeOffBySpecialist, day)) return "არ მუშაობს";
+    const period = timeOffBySpecialist[id].find(
+      (row) => row.start_date <= day && day <= row.end_date
+    );
+    return period?.reason?.trim() || "არ არის ადგილზე";
+  }
+
+  const formLabel = selectedDateStr && unavailableLabel(
+    selectedSpecialistId, parseDateString(selectedDateStr), selectedDateStr
+  );
   const selectedDateSpecialistAvailable =
     eligibleSpecialists.some((specialist) => specialist.id === selectedSpecialistId) &&
-    !!selectedDateStr &&
-    specialistWorksOnDate(
-      selectedSpecialistId,
-      parseDateString(selectedDateStr),
-      workingDaysBySpecialist,
-      timeOffBySpecialist,
-      selectedDateStr
-    );
+    !!selectedDateStr && !formLabel;
   const selectedDayBookings = bookingsByDate[selectedScheduleDateStr] || [];
   const selectedDayOverdueBookings = selectedDayBookings.filter((booking) =>
     isBookingOverdue(booking, todayStr, currentMinutes)
   );
-  const selectedScheduleSpecialistAvailable =
-    !!overviewSpecialistId &&
-    specialistWorksOnDate(
-      overviewSpecialistId,
-      parseDateString(selectedScheduleDateStr),
-      workingDaysBySpecialist,
-      timeOffBySpecialist,
-      selectedScheduleDateStr
-    );
+  const scheduleLabel = unavailableLabel(
+    overviewSpecialistId, parseDateString(selectedScheduleDateStr), selectedScheduleDateStr
+  );
+  const selectedScheduleSpecialistAvailable = !!overviewSpecialistId && !scheduleLabel;
   const availableFormSlots =
     selectedDateStr && selectedDuration && selectedDateSpecialistAvailable
       ? getAvailableSlots(
@@ -1270,23 +1287,8 @@ export function BookingAdmin() {
                   const dateStr = formatDateString(date);
                   const isPast = date < today;
                   const isSelected = selectedDateStr === dateStr;
-                  const specialistIsOnVacation =
-                    !!selectedSpecialistId &&
-                    specialistIsTimeOffOnDate(
-                      selectedSpecialistId,
-                      timeOffBySpecialist,
-                      dateStr
-                    );
-                  const specialistIsAvailable =
-                    !selectedSpecialistId ||
-                    specialistWorksOnDate(
-                      selectedSpecialistId,
-                      date,
-                      workingDaysBySpecialist,
-                      timeOffBySpecialist,
-                      dateStr
-                    );
-                  const isDisabled = isPast || !specialistIsAvailable;
+                  const label = unavailableLabel(selectedSpecialistId, date, dateStr);
+                  const isDisabled = isPast || !!label;
 
                   return (
                     <div key={dateStr} className="flex items-center justify-center">
@@ -1299,23 +1301,21 @@ export function BookingAdmin() {
                           setSelectedSlot(null);
                         }}
                         className={`flex h-9 w-9 flex-col items-center justify-center rounded-full text-[11px] font-bold leading-none transition-all ${
-                          isDisabled
+                          label && !scheduleNotice
+                            ? "cursor-not-allowed bg-red-50 text-red-900"
+                            : isDisabled
                             ? "cursor-not-allowed bg-[#f2f5ee] text-[#9aa697]"
+                            : isSelected
+                            ? "bg-[#151716] text-white"
                             : "text-[#151716] hover:bg-[#151716] hover:text-white"
-                        } ${isSelected ? "bg-[#151716] text-white" : ""}`}
-                        title={
-                          !specialistIsAvailable
-                            ? specialistIsOnVacation
-                              ? "სპეციალისტი ამ დღეს ხელმისაწვდომი არ არის"
-                              : "სპეციალისტი ამ დღეს არ მუშაობს"
-                            : undefined
-                        }
+                        }`}
+                        title={label || undefined}
                       >
                         <span className={isDisabled ? "line-through" : ""}>
                           {date.getDate()}
                         </span>
-                        {!isPast && selectedSpecialistId && !specialistIsAvailable ? (
-                          <span className="mt-0.5 text-[6px] font-black uppercase leading-none text-[#7b8a67]">
+                        {!isPast && label && !scheduleNotice ? (
+                          <span className="mt-0.5 text-[6px] font-black uppercase leading-none">
                             არ
                           </span>
                         ) : null}
@@ -1334,9 +1334,9 @@ export function BookingAdmin() {
                 <div className="max-h-[180px] space-y-1 overflow-y-auto pr-1">
                   {availableFormSlots.length === 0 ? (
                     <p className="py-3 text-sm font-semibold text-[#586256]">
-                      {!selectedDateSpecialistAvailable
+                      {formLabel || (!selectedDateSpecialistAvailable
                         ? "სპეციალისტი ამ დღეს ხელმისაწვდომი არ არის."
-                        : "ამ დღეს არჩეული სერვისი აღარ ეტევა."}
+                        : "ამ დღეს არჩეული სერვისი აღარ ეტევა.")}
                     </p>
                   ) : (
                     availableFormSlots.map((slot) => {
@@ -1368,7 +1368,7 @@ export function BookingAdmin() {
             <div className="flex gap-2 pt-2">
               <button
                 type="submit"
-                disabled={loading || !selectedSlot || !selectedService}
+                disabled={loading || !selectedSlot || !selectedService || !!formLabel}
                 className={`px-4 py-3 text-[10px] font-bold uppercase tracking-[0.25em] text-white transition-colors disabled:bg-[#c9d2c3]/50 ${
                   editingBooking
                     ? "flex-1 bg-[#151716] hover:bg-[#2f3430]"
@@ -1479,32 +1479,22 @@ export function BookingAdmin() {
                 const isSelected = selectedScheduleDateStr === dateStr;
                 const isToday = dateStr === todayStr;
                 const isFull = bookedMinutes >= totalBusinessMinutes;
-                const scheduleSpecialistAvailable =
-                  !overviewSpecialistId ||
-                  specialistWorksOnDate(
-                    overviewSpecialistId,
-                    date,
-                    workingDaysBySpecialist,
-                    timeOffBySpecialist,
-                    dateStr
-                  );
+                const label = unavailableLabel(overviewSpecialistId, date, dateStr);
+                const unavailable = !!label && !scheduleNotice;
 
                 return (
                   <button
                     key={dateStr}
                     type="button"
                     onClick={() => setSelectedScheduleDateStr(dateStr)}
-                    title={
-                      !scheduleSpecialistAvailable
-                        ? "სპეციალისტი ამ დღეს არ მუშაობს"
-                        : undefined
-                    }
-                    className={`min-h-14 bg-white p-1.5 text-left transition-colors hover:bg-[#f2f5ee] sm:min-h-20 sm:p-2 ${
+                    title={label || undefined}
+                    aria-label={label ? `${dateStr} — ${label}, ${formatDuration(bookedMinutes)} დაკავებულია` : undefined}
+                    className={`min-w-0 min-h-14 p-1.5 text-left transition-colors sm:min-h-20 sm:p-2 ${
                       isSelected ? "ring-2 ring-inset ring-[#151716]" : ""
-                    } ${!scheduleSpecialistAvailable ? "bg-[#f2f5ee] text-[#9aa697]" : ""}`}
+                    } ${unavailable ? "bg-red-50 text-red-900 hover:bg-red-100" : label ? "bg-gray-100 text-gray-600" : "bg-white hover:bg-[#f2f5ee]"}`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className={`text-xs font-black sm:text-sm ${isToday ? "text-[#7b8a67]" : ""}`}>
+                      <span className={`text-xs font-black sm:text-sm ${isToday && !label ? "text-[#7b8a67]" : ""}`}>
                         {date.getDate()}
                       </span>
                       {bookedMinutes > 0 && (
@@ -1515,10 +1505,8 @@ export function BookingAdmin() {
                         />
                       )}
                     </div>
-                    <p className="mt-1 hidden text-[10px] font-bold text-[#586256] sm:mt-3 sm:block">
-                      {scheduleSpecialistAvailable
-                        ? `${formatDuration(bookedMinutes)} დაკავებულია`
-                        : "არ მუშაობს"}
+                    <p className={`mt-1 text-[10px] font-bold sm:mt-3 ${label ? "truncate" : "hidden text-[#586256] sm:block"}`}>
+                      {label || `${formatDuration(bookedMinutes)} დაკავებულია`}
                     </p>
                     <div className="mt-2 h-1 bg-[#dfe7d8] sm:h-1.5">
                       <div
@@ -1690,7 +1678,7 @@ export function BookingAdmin() {
                   {!overviewSpecialistId
                     ? "აირჩიე სპეციალისტი"
                     : !selectedScheduleSpecialistAvailable
-                    ? "სპეციალისტი ამ დღეს არ მუშაობს"
+                    ? scheduleLabel
                     : selectedDayWorkdayIsOver
                     ? "სამუშაო საათები გასულია"
                     : selectedService
@@ -1720,7 +1708,7 @@ export function BookingAdmin() {
                   </p>
                 ) : !selectedScheduleSpecialistAvailable ? (
                   <p className="text-sm font-semibold text-[#586256]">
-                    სპეციალისტი ამ დღეს არ მუშაობს.
+                    {scheduleLabel}
                   </p>
                 ) : selectedDayWorkdayIsOver ? (
                   <p className="text-sm font-semibold text-[#586256]">
