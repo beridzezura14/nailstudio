@@ -439,6 +439,12 @@ export function BookingAdmin() {
     ? "განრიგი იტვირთება…"
     : "";
 
+  const combinedNotice = readErrors.specialists
+    ? "სპეციალისტები ვერ ჩაიტვირთა"
+    : readErrors.specialists === undefined
+    ? "განრიგი იტვირთება…"
+    : scheduleNotice;
+
   function unavailableLabel(id: string, date: Date, day: string) {
     if (!id || !day) return "";
     if (scheduleNotice) return scheduleNotice;
@@ -1479,8 +1485,17 @@ export function BookingAdmin() {
                 const isSelected = selectedScheduleDateStr === dateStr;
                 const isToday = dateStr === todayStr;
                 const isFull = bookedMinutes >= totalBusinessMinutes;
-                const label = unavailableLabel(overviewSpecialistId, date, dateStr);
-                const unavailable = !!label && !scheduleNotice;
+                const combined = !overviewSpecialistId;
+                const working = combined && !combinedNotice
+                  ? specialists.filter(({ id }) =>
+                      specialistWorksOnDate(id, date, workingDaysBySpecialist, timeOffBySpecialist, dateStr)
+                    ).length
+                  : null;
+                const label = combined
+                  ? combinedNotice || (working === 0 ? "არავინ მუშაობს" : `${working}/${specialists.length} მუშაობს`)
+                  : unavailableLabel(overviewSpecialistId, date, dateStr);
+                const unavailable = combined ? working === 0 : !!label && !scheduleNotice;
+                const notice = combined ? combinedNotice : scheduleNotice;
 
                 return (
                   <button
@@ -1491,10 +1506,10 @@ export function BookingAdmin() {
                     aria-label={label ? `${dateStr} — ${label}, ${formatDuration(bookedMinutes)} დაკავებულია` : undefined}
                     className={`min-w-0 min-h-14 p-1.5 text-left transition-colors sm:min-h-20 sm:p-2 ${
                       isSelected ? "ring-2 ring-inset ring-[#151716]" : ""
-                    } ${unavailable ? "bg-red-50 text-red-900 hover:bg-red-100" : label ? "bg-gray-100 text-gray-600" : "bg-white hover:bg-[#f2f5ee]"}`}
+                    } ${unavailable ? "bg-red-50 text-red-900 hover:bg-red-100" : notice ? "bg-gray-100 text-gray-600" : "bg-white hover:bg-[#f2f5ee]"}`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className={`text-xs font-black sm:text-sm ${isToday && !label ? "text-[#7b8a67]" : ""}`}>
+                      <span className={`text-xs font-black sm:text-sm ${isToday && !unavailable && !notice ? "text-[#7b8a67]" : ""}`}>
                         {date.getDate()}
                       </span>
                       {bookedMinutes > 0 && (
@@ -1505,9 +1520,16 @@ export function BookingAdmin() {
                         />
                       )}
                     </div>
-                    <p className={`mt-1 text-[10px] font-bold sm:mt-3 ${label ? "truncate" : "hidden text-[#586256] sm:block"}`}>
-                      {label || `${formatDuration(bookedMinutes)} დაკავებულია`}
-                    </p>
+                    {label && (
+                      <p className={`mt-1 text-[10px] font-bold sm:mt-3 ${combined ? "wrap-anywhere" : "truncate"}`}>
+                        {label}
+                      </p>
+                    )}
+                    {(combined || !label) && (
+                      <p className={`mt-1 hidden text-[10px] font-bold sm:block ${combined ? "" : "sm:mt-3"} ${unavailable ? "" : "text-[#586256]"}`}>
+                        {formatDuration(bookedMinutes)} დაკავებულია
+                      </p>
+                    )}
                     <div className="mt-2 h-1 bg-[#dfe7d8] sm:h-1.5">
                       <div
                         className={`h-full ${isFull ? "bg-red-500" : "bg-[#7b8a67]"}`}
