@@ -1,4 +1,12 @@
-export function getBookingErrorMessage(message: string) {
+export function getBookingErrorMessage({ code, message }: { code: string; message: string }) {
+  if (code === "23P01") {
+    return "არჩეული დრო უკვე დაიჯავშნა. გთხოვთ, აირჩიოთ სხვა დრო.";
+  }
+
+  if (code === "22023") {
+    return "გადაამოწმეთ არჩეული სერვისები, სპეციალისტი და დრო.";
+  }
+
   if (message.includes("specialist is unavailable on this date")) {
     return "სპეციალისტი ამ თარიღზე ხელმისაწვდომი არ არის. აირჩიე სხვა დღე.";
   }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { isAllowedAdminEmail } from "@/lib/admin-auth";
+import { isCurrentAdmin } from "@/lib/admin-auth";
 import { supabase } from "@/lib/supabase";
 import { showToast } from "@/lib/toast";
 
@@ -15,10 +15,10 @@ export default function LoginForm() {
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(async ({ data }) => {
       const session = data.session;
 
-      if (session && isAllowedAdminEmail(session.user.email)) {
+      if (session && await isCurrentAdmin()) {
         router.replace("/admin");
         return;
       }
@@ -31,20 +31,20 @@ export default function LoginForm() {
     event.preventDefault();
     setLoading(true);
 
-    const { data, error } = await supabase.auth.signInWithPassword({
+    const { error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
     });
 
-    setLoading(false);
-
     if (error) {
+      setLoading(false);
       showToast("შესვლა ვერ მოხერხდა: " + error.message, "error");
       return;
     }
 
-    if (!isAllowedAdminEmail(data.user.email)) {
+    if (!(await isCurrentAdmin())) {
       await supabase.auth.signOut();
+      setLoading(false);
       showToast("ამ მომხმარებელს ადმინ პანელზე წვდომა არ აქვს.", "error");
       return;
     }

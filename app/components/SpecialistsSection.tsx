@@ -52,12 +52,10 @@ export default function SpecialistsSection() {
           .select("id, name")
           .eq("active", true)
           .order("sort_order", { ascending: true }),
-        supabase
-          .from("specialist_time_off")
-          .select("id, specialist_id, start_date, end_date, reason"),
+        supabase.rpc("public_time_off"),
       ]);
 
-      if (specialistsResult.error) return;
+      if (specialistsResult.error || timeOffResult.error) return;
 
       const timeOff = ((timeOffResult.data || []) as SpecialistTimeOff[]).reduce<
         TimeOffBySpecialist
@@ -79,12 +77,12 @@ export default function SpecialistsSection() {
       .channel("public-specialists")
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "specialists" },
+        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.catalog" },
         fetchSpecialists
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "specialist_time_off" },
+        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.time_off" },
         fetchSpecialists
       )
       .subscribe();

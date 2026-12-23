@@ -84,7 +84,7 @@ export default function Services() {
       .channel("services-list-services")
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "services" },
+        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.catalog" },
         () => {
           fetchServices();
         }

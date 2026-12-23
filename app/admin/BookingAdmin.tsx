@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { ServiceAdmin } from "./ServiceAdmin";
+import { ChangePasswordDialog } from "./ChangePasswordDialog";
 import { SpecialistAdmin } from "./SpecialistAdmin";
 import {
   BUSINESS_END_MINUTES,
@@ -73,6 +74,7 @@ interface Service {
 interface Specialist {
   id: string;
   name: string;
+  specialist_services: { service_id: string }[];
 }
 
 interface BookingServiceRow {
@@ -202,6 +204,7 @@ export function BookingAdmin() {
   );
   const [openBookingMenuId, setOpenBookingMenuId] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [archiveSearch, setArchiveSearch] = useState("");
   const [archivePage, setArchivePage] = useState(1);
   const [activeAdminSection, setActiveAdminSection] = useState<
@@ -327,7 +330,7 @@ export function BookingAdmin() {
   const fetchSpecialists = useCallback(async () => {
     const { data, error } = await supabase
       .from("specialists")
-      .select("id, name")
+      .select("id, name, specialist_services(service_id)")
       .eq("active", true)
       .order("sort_order", { ascending: true });
 
@@ -562,9 +565,14 @@ export function BookingAdmin() {
     [activeBookings, selectedSpecialistId]
   );
 
+  const eligibleSpecialists = specialists.filter((specialist) =>
+    selectedServiceIds.every((id) =>
+      specialist.specialist_services.some((link) => link.service_id === id)
+    )
+  );
   const selectedDateBookings = formBookingsByDate[selectedDateStr] || [];
   const selectedDateSpecialistAvailable =
-    !!selectedSpecialistId &&
+    eligibleSpecialists.some((specialist) => specialist.id === selectedSpecialistId) &&
     !!selectedDateStr &&
     specialistWorksOnDate(
       selectedSpecialistId,
@@ -596,7 +604,7 @@ export function BookingAdmin() {
         )
       : [];
   const selectedDayFreeSlots =
-    selectedDuration && overviewSpecialistId && selectedScheduleSpecialistAvailable
+    selectedDuration && eligibleSpecialists.some((s) => s.id === overviewSpecialistId) && selectedScheduleSpecialistAvailable
     ? getAvailableSlots(
         selectedDayBookings,
         selectedDuration,
@@ -692,66 +700,30 @@ export function BookingAdmin() {
       return;
     }
 
-    const payload = {
-      service_id: selectedService.id,
-      specialist_id: selectedSpecialistId,
-      client_name: clientName.toUpperCase().startsWith("[OFFLINE]")
+    const { error } = await supabase.rpc("save_admin_booking", {
+      p_service_id: selectedService.id,
+      p_specialist_id: selectedSpecialistId,
+      p_client_name: clientName.toUpperCase().startsWith("[OFFLINE]")
         ? clientName.toUpperCase()
         : `[OFFLINE] ${clientName.toUpperCase()}`,
-      client_phone: clientPhone,
-      booking_source: normalizedSource,
-      booking_date: selectedDateStr,
-      start_time: selectedSlot.start,
-      end_time: selectedSlot.end,
-    };
-
-    const { data, error } = editingBooking
-      ? await supabase
-          .from("bookings")
-          .update(payload)
-          .eq("id", editingBooking.id)
-          .select("id")
-          .single()
-      : await supabase.from("bookings").insert([payload]).select("id").single();
-
-    const bookingId = editingBooking?.id || data?.id;
-    if (!error && bookingId) {
-      const { error: deleteServicesError } = await supabase
-        .from("booking_services")
-        .delete()
-        .eq("booking_id", bookingId);
-
-      if (deleteServicesError) {
-        setLoading(false);
-        showToast(
-          "ჯავშანი შეინახა, მაგრამ სერვისებთან კავშირი ვერ განახლდა. გაუშვი Supabase-ში supabase/add_booking_services.sql.",
-          "error"
-        );
-        return;
-      }
-
-      const { error: insertServicesError } = await supabase.from("booking_services").insert(
-        selectedServiceIds.map((id, index) => ({
-          booking_id: bookingId,
-          service_id: id,
-          sort_order: index + 1,
-        }))
-      );
-
-      if (insertServicesError) {
-        setLoading(false);
-        showToast(
-          "ჯავშანი შეინახა, მაგრამ არჩეული სერვისები ვერ შეინახა. გაუშვი Supabase-ში supabase/add_booking_services.sql.",
-          "error"
-        );
-        return;
-      }
-    }
+      p_client_phone: clientPhone,
+      p_booking_source: normalizedSource,
+      p_booking_date: selectedDateStr,
+      p_start_time: selectedSlot.start,
+      p_end_time: selectedSlot.end,
+      p_service_ids: selectedServiceIds,
+      p_booking_id: editingBooking?.id ?? null,
+    });
 
     setLoading(false);
 
     if (error) {
-      showToast(getBookingErrorMessage(error.message), "error");
+      showToast(getBookingErrorMessage(error), "error");
+      if (error.code === "23P01") {
+        setSelectedSlot(null);
+        await refreshBookings();
+        return;
+      }
       if (
         error.message.includes("specialist is unavailable on this date") ||
         error.message.includes("specialist is not working on this weekday")
@@ -1036,6 +1008,17 @@ export function BookingAdmin() {
                     >
                       შესრულებული
                     </button>
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        setPasswordOpen(true);
+                      }}
+                      className="block w-full px-3 py-3 text-left text-[10px] font-black uppercase tracking-[0.14em] text-[#151716] hover:bg-[#f2f5ee]"
+                    >
+                      პაროლის შეცვლა
+                    </button>
                     <a
                       href="/"
                       className="block px-3 py-3 text-[10px] font-black uppercase tracking-[0.14em] text-[#586256] transition-colors hover:bg-[#f2f5ee] hover:text-[#151716]"
@@ -1056,6 +1039,7 @@ export function BookingAdmin() {
 
           </div>
         </header>
+        {passwordOpen && <ChangePasswordDialog onClose={() => setPasswordOpen(false)} />}
 
         <div className="mx-auto min-w-0 max-w-[1600px] p-3 sm:p-5 md:p-6 lg:p-8">
           <div className="mb-5 flex flex-col gap-3 border-b border-[#c9d2c3] pb-4 sm:mb-8 sm:flex-row sm:items-end sm:justify-between sm:pb-6">
@@ -1324,7 +1308,7 @@ export function BookingAdmin() {
               </span>
               <select
                 required
-                value={selectedSpecialistId}
+                value={eligibleSpecialists.some((s) => s.id === selectedSpecialistId) ? selectedSpecialistId : ""}
                 onChange={(event) => {
                   setSelectedSpecialistId(event.target.value);
                   setSelectedSlot(null);
@@ -1332,7 +1316,7 @@ export function BookingAdmin() {
                 className="w-full bg-transparent text-sm font-bold text-[#151716] focus:outline-none"
               >
                 <option value="">აირჩიე სპეციალისტი</option>
-                {specialists.map((specialist) => (
+                {eligibleSpecialists.map((specialist) => (
                   <option key={specialist.id} value={specialist.id}>
                     {specialist.name}
                   </option>
@@ -1920,6 +1904,7 @@ export function BookingAdmin() {
                       key={`${slot.start}-${slot.end}`}
                       type="button"
                       onClick={() => {
+                        setSelectedSpecialistId(overviewSpecialistId);
                         setSelectedDateStr(selectedScheduleDateStr);
                         setSelectedSlot(slot);
                         setFormMonthDate(new Date(selectedScheduleDateStr));

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { AvailableSlot, getAvailableSlots } from "@/lib/scheduling";
 import { showToast } from "@/lib/toast";
@@ -109,9 +109,11 @@ export default function BookingForm({
   const [selectedSpecialistId, setSelectedSpecialistId] = useState(
     preferredSpecialistId || ""
   );
-  const [dayBookings, setDayBookings] = useState<BookingRange[]>([]);
+  const dayRequest = useRef(0);
+  const monthRequest = useRef(0);
+  const [dayBookings, setDayBookings] = useState<BookingRange[] | null>(null);
   const [monthBookings, setMonthBookings] = useState<Record<string, BookingRange[]>>({});
-  const [monthBookingsLoaded, setMonthBookingsLoaded] = useState(false);
+  const [loadedMonth, setLoadedMonth] = useState("");
   const [loading, setLoading] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
 
@@ -141,7 +143,7 @@ export default function BookingForm({
   ]);
   const availableSlots = useMemo(
     () =>
-      totalDuration && selectedDateSpecialistAvailable
+      totalDuration && selectedDateSpecialistAvailable && dayBookings
         ? getAvailableSlots(dayBookings, totalDuration, undefined, selectedDateStr)
         : [],
     [dayBookings, selectedDateSpecialistAvailable, selectedDateStr, totalDuration]
@@ -171,6 +173,7 @@ export default function BookingForm({
   maxDate.setMonth(maxDate.getMonth() + 2);
 
   const currentMonthKey = `${currentDate.getFullYear()}-${currentDate.getMonth()}`;
+  const monthBookingsLoaded = loadedMonth === `${selectedSpecialistId}:${currentMonthKey}`;
 
   const getMonthRange = useCallback((baseDate: Date) => {
     const firstDay = new Date(baseDate.getFullYear(), baseDate.getMonth(), 1);
@@ -204,53 +207,49 @@ export default function BookingForm({
   }, [preferredSpecialistId, serviceId, serviceIds]);
 
   const fetchDayBookings = useCallback(async (dateStr: string) => {
+    const request = ++dayRequest.current;
     if (!selectedSpecialistId) {
-      setDayBookings([]);
+      setDayBookings(null);
       return;
     }
 
-    const { data, error } = await supabase
-      .from("bookings")
-      .select("id, start_time, end_time")
-      .eq("booking_date", dateStr)
-      .eq("specialist_id", selectedSpecialistId)
-      .not("status", "in", "(completed,archived)");
+    const { data, error } = await supabase.rpc("public_availability", {
+      p_specialist_id: selectedSpecialistId,
+      p_from: dateStr,
+      p_to: dateStr,
+    });
 
-    if (error) return;
-
-    setDayBookings(data || []);
+    if (request === dayRequest.current) setDayBookings(error ? null : data || []);
   }, [selectedSpecialistId]);
 
   const fetchMonthBookings = useCallback(
     async (baseDate: Date) => {
+      const request = ++monthRequest.current;
       if (!selectedSpecialistId) {
         setMonthBookings({});
-        setMonthBookingsLoaded(true);
+        setLoadedMonth("");
         return;
       }
 
-      setMonthBookingsLoaded(false);
       const range = getMonthRange(baseDate);
-      const { data, error } = await supabase
-        .from("bookings")
-        .select("id, booking_date, start_time, end_time")
-        .gte("booking_date", range.start)
-        .lte("booking_date", range.end)
-        .eq("specialist_id", selectedSpecialistId)
-        .not("status", "in", "(completed,archived)");
+      const { data, error } = await supabase.rpc("public_availability", {
+        p_specialist_id: selectedSpecialistId,
+        p_from: range.start,
+        p_to: range.end,
+      });
 
+      if (request !== monthRequest.current) return;
       if (error) {
-        setMonthBookings({});
-        setMonthBookingsLoaded(true);
+        setLoadedMonth("");
         return;
       }
 
-      const groupedBookings = (data || []).reduce<Record<string, BookingRange[]>>(
+      const intervals = (data || []) as (BookingRange & { booking_date: string })[];
+      const groupedBookings = intervals.reduce<Record<string, BookingRange[]>>(
         (groups, booking) => {
           groups[booking.booking_date] = [
             ...(groups[booking.booking_date] || []),
             {
-              id: booking.id,
               start_time: booking.start_time,
               end_time: booking.end_time,
             },
@@ -261,7 +260,7 @@ export default function BookingForm({
       );
 
       setMonthBookings(groupedBookings);
-      setMonthBookingsLoaded(true);
+      setLoadedMonth(`${selectedSpecialistId}:${baseDate.getFullYear()}-${baseDate.getMonth()}`);
     },
     [getMonthRange, selectedSpecialistId]
   );
@@ -276,12 +275,10 @@ export default function BookingForm({
         .order("sort_order", { ascending: true }),
       supabase.from("specialist_services").select("specialist_id, service_id"),
       supabase.from("specialist_working_days").select("specialist_id, weekday"),
-      supabase
-        .from("specialist_time_off")
-        .select("id, specialist_id, start_date, end_date, reason"),
+      supabase.rpc("public_time_off"),
     ]);
 
-    if (specialistsResult.error || linksResult.error) return;
+    if (specialistsResult.error || linksResult.error || workingDaysResult.error || timeOffResult.error) return;
 
     const links = ((linksResult.data || []) as SpecialistServiceRow[]).reduce<
       Record<string, string[]>
@@ -326,15 +323,9 @@ export default function BookingForm({
       .channel("booking-form-services")
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "services" },
+        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.catalog" },
         () => {
           fetchServices();
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "specialists" },
-        () => {
           fetchSpecialists();
         }
       )
@@ -354,7 +345,7 @@ export default function BookingForm({
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "specialist_time_off" },
+        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.time_off" },
         () => {
           fetchSpecialists();
         }
@@ -426,7 +417,7 @@ export default function BookingForm({
       .channel(`booking-form-bookings-${selectedDateStr}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "bookings" },
+        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.bookings" },
         () => {
           fetchDayBookings(selectedDateStr);
         }
@@ -457,7 +448,7 @@ export default function BookingForm({
       .channel(`booking-form-month-${currentMonthKey}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "bookings" },
+        { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.bookings" },
         () => {
           fetchMonthBookings(currentDate);
         }
@@ -551,45 +542,30 @@ export default function BookingForm({
     }
 
     setLoading(true);
-    const { data, error } = await supabase
-      .from("bookings")
-      .insert([
-        {
-          service_id: primaryService.id,
-          specialist_id: selectedSpecialistId,
-          client_name: clientName,
-          client_phone: clientPhone,
-          booking_date: selectedDateStr,
-          start_time: selectedSlot.start,
-          end_time: selectedSlot.end,
-        },
-      ])
-      .select("id")
-      .single();
-
-    if (!error && data?.id) {
-      const { error: bookingServicesError } = await supabase.from("booking_services").insert(
-        selectedServiceIds.map((id, index) => ({
-          booking_id: data.id,
-          service_id: id,
-          sort_order: index + 1,
-        }))
-      );
-
-      if (bookingServicesError) {
-        setLoading(false);
-        showToast(
-          "ჯავშანი შეიქმნა, მაგრამ სერვისების სია ვერ შეინახა. გაუშვი Supabase-ში supabase/add_booking_services.sql და სცადე თავიდან.",
-          "error"
-        );
-        return;
-      }
-    }
+    const { error } = await supabase.rpc("create_public_booking", {
+      p_service_id: primaryService.id,
+      p_specialist_id: selectedSpecialistId,
+      p_client_name: clientName,
+      p_client_phone: clientPhone,
+      p_booking_date: selectedDateStr,
+      p_start_time: selectedSlot.start,
+      p_end_time: selectedSlot.end,
+      p_service_ids: selectedServiceIds,
+    });
 
     setLoading(false);
 
     if (error) {
-      showToast(getBookingErrorMessage(error.message), "error");
+      showToast(getBookingErrorMessage(error), "error");
+      if (error.code === "23P01") {
+        setSelectedSlot(null);
+        setCurrentStep(2);
+        await Promise.all([
+          fetchDayBookings(selectedDateStr),
+          fetchMonthBookings(currentDate),
+        ]);
+        return;
+      }
       if (
         error.message.includes("specialist is unavailable on this date") ||
         error.message.includes("specialist is not working on this weekday")
@@ -603,7 +579,7 @@ export default function BookingForm({
 
     showToast("ჯავშანი წარმატებით დაფიქსირდა!", "success");
     setDayBookings([
-      ...dayBookings,
+      ...(dayBookings ?? []),
       { start_time: selectedSlot.start, end_time: selectedSlot.end },
     ]);
     setSelectedSlot(null);
@@ -818,6 +794,7 @@ export default function BookingForm({
                   monthBookingsLoaded && totalDuration > 0 && !dayHasAvailableSlot;
                 const isDisabled =
                   isPast ||
+                  !monthBookingsLoaded ||
                   totalDuration === 0 ||
                   !selectedSpecialistId ||
                   !specialistIsAvailable ||
@@ -830,6 +807,7 @@ export default function BookingForm({
                     disabled={isDisabled}
                     onClick={() => {
                       if (isDisabled) return;
+                      setDayBookings(null);
                       setSelectedDateStr(dateStr);
                       setSelectedSlot(null);
                       setCurrentStep(2);
@@ -871,7 +849,7 @@ export default function BookingForm({
             <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto pr-1 md:grid-cols-3">
               {availableSlots.length === 0 ? (
                 <p className="text-sm font-semibold text-[#586256]">
-                  ამ დღეს არჩეული სერვისებისთვის თავისუფალი დრო აღარ არის.
+                  {dayBookings ? "ამ დღეს არჩეული სერვისებისთვის თავისუფალი დრო აღარ არის." : "თავისუფალი დრო მოწმდება…"}
                 </p>
               ) : (
                 availableSlots.map((slot) => {

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Session } from "@supabase/supabase-js";
-import { isAllowedAdminEmail } from "@/lib/admin-auth";
+import { isCurrentAdmin } from "@/lib/admin-auth";
 import { supabase } from "@/lib/supabase";
 import { showToast } from "@/lib/toast";
 
@@ -17,32 +17,32 @@ export default function AdminAuthGate({ children }: AdminAuthGateProps) {
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    let isMounted = true;
+    let revision = 0;
+    let timer: ReturnType<typeof setTimeout>;
 
-    const validateSession = async (nextSession: Session | null) => {
+    const validateSession = (nextSession: Session | null) => {
+      clearTimeout(timer);
+      const request = ++revision;
       if (!nextSession) {
+        setSession(null);
         router.replace("/admin/login");
-        if (isMounted) setChecking(false);
-        return;
-      }
-
-      if (!isAllowedAdminEmail(nextSession.user.email)) {
-        await supabase.auth.signOut();
-        showToast("ამ მომხმარებელს ადმინ პანელზე წვდომა არ აქვს.", "error");
-        router.replace("/admin/login");
-        if (isMounted) setChecking(false);
-        return;
-      }
-
-      if (isMounted) {
-        setSession(nextSession);
         setChecking(false);
+        return;
       }
-    };
 
-    supabase.auth.getSession().then(({ data }) => {
-      validateSession(data.session);
-    });
+      setSession((previous) => previous?.user.id === nextSession.user.id ? previous : null);
+      // Wait for the Auth callback to release its lock before making an RPC.
+      timer = setTimeout(async () => {
+        const allowed = await isCurrentAdmin();
+        if (request !== revision) return;
+        setSession(allowed ? nextSession : null);
+        setChecking(false);
+        if (!allowed) {
+          showToast("ამ მომხმარებელს ადმინ პანელზე წვდომა არ აქვს.", "error");
+          router.replace("/admin/login");
+        }
+      }, 0);
+    };
 
     const {
       data: { subscription },
@@ -51,7 +51,8 @@ export default function AdminAuthGate({ children }: AdminAuthGateProps) {
     });
 
     return () => {
-      isMounted = false;
+      revision++;
+      clearTimeout(timer);
       subscription.unsubscribe();
     };
   }, [router]);

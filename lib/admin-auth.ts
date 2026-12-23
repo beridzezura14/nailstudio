@@ -1,16 +1,6 @@
-export function getAllowedAdminEmails() {
-  return (process.env.NEXT_PUBLIC_ADMIN_EMAILS || "")
-    .split(",")
-    .map((email) => email.trim().toLowerCase())
-    .filter(Boolean);
-}
+import { supabase } from "./supabase";
 
-export function isAllowedAdminEmail(email?: string | null) {
-  const allowedEmails = getAllowedAdminEmails();
-
-  if (!allowedEmails.length) {
-    return true;
-  }
-
-  return email ? allowedEmails.includes(email.toLowerCase()) : false;
+export async function isCurrentAdmin() {
+  const { data, error } = await supabase.rpc("is_studio_admin");
+  return !error && data === true;
 }

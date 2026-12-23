@@ -50,23 +50,14 @@ npm run build
 ```env
 NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-NEXT_PUBLIC_ADMIN_EMAILS=your-admin-email@example.com
 NEXT_PUBLIC_SITE_URL=https://your-domain.ge
 ```
-
-`NEXT_PUBLIC_ADMIN_EMAILS` არის comma-separated სია:
-
-```env
-NEXT_PUBLIC_ADMIN_EMAILS=admin@example.com,second@example.com
-```
-
-თუ ეს ცვლადი ცარიელია, UI დონეზე ყველა authenticated user შეძლებს admin-ში შესვლას. production-ზე აუცილებლად მიუთითე მხოლოდ admin email-ები.
 
 `NEXT_PUBLIC_SITE_URL` გამოიყენება SEO-სთვის: canonical URL-ები, Open Graph და sitemap ამ domain-ზე აიგება.
 
 ## Supabase SQL
 
-საჭირო ცხრილები და policies მზად არის `supabase/` საქაღალდეში.
+არსებული ბაზისთვის იხილეთ [უსაფრთხოების მიგრაციის და უკან დაბრუნების გეგმა](db/secure_bookings.md).
 
 ახალი ბაზისთვის რეკომენდებული გაშვების რიგი:
 
@@ -79,7 +70,7 @@ supabase/add_booking_archive_status.sql
 supabase/add_specialists.sql
 supabase/add_specialist_availability.sql
 supabase/enable_realtime.sql
-supabase/secure_admin_rls.sql
+db/secure_bookings.sql
 ```
 
 `supabase/add_specialist_availability.sql` ამატებს:
@@ -94,37 +85,12 @@ supabase/secure_admin_rls.sql
 
 `supabase/enable_realtime.sql` რთავს Realtime-ს მთავარ ცხრილებზე, მათ შორის ხელმისაწვდომობის ცხრილებზე.
 
-უსაფრთხოებისთვის მთავარი ფაილია:
-
-```text
-supabase/secure_admin_rls.sql
-```
-
-ეს ფაილი:
-
-- რთავს RLS-ს მთავარ ცხრილებზე.
-- public-ს უტოვებს სერვისების/სპეციალისტების წაკითხვას.
-- public-ს უტოვებს ჯავშნის შექმნას.
-- admin update/delete მოქმედებებს აძლევს მხოლოდ authenticated user-ს.
-
-მნიშვნელოვანი: ძველი ფაილები `allow_booking_admin_changes.sql` და `allow_booking_cancel.sql` სატესტო რეჟიმისთვის იყო და permissive policies-ს ქმნის. production-ზე `secure_admin_rls.sql`-ის შემდეგ აღარ გაუშვა, თუ ზუსტად არ იცი რატომ გჭირდება.
-
 ## უსაფრთხოება
 
-ამ ეტაპზე დაცვა შედგება ორი ნაწილისგან:
-
-- UI guard: `/admin` login-ის გარეშე გადადის `/admin/login`-ზე.
-- Supabase RLS: admin ცვლილებები მხოლოდ authenticated user-ს შეუძლია.
-
-აუცილებლად გაითვალისწინე:
-
-- Supabase Auth-ში public signup გამორთე.
-- admin user შექმენი ხელით Supabase dashboard-იდან.
+- `db/secure_bookings.sql` ამოწმებს ადმინისტრატორის უფლებას `auth.uid()`-ით და `booking_private.admin_users` ცხრილით. მიგრაციამდე გადაამოწმეთ ადმინისტრატორის UUID.
+- საჯარო ფორმა ჯავშანს ქმნის `create_public_booking` ფუნქციით. ხელმისაწვდომობის მონაცემები არ შეიცავს კლიენტის ვინაობას, ტელეფონს ან დასვენების მიზეზს.
+- მიგრაციის შემდეგ აღარ გაუშვათ ძველი RLS და ჯავშნის შენახვის სკრიპტები.
 - frontend-ში არასდროს ჩადო Supabase `service_role` key.
-- production environment-ში დაამატე `NEXT_PUBLIC_ADMIN_EMAILS`.
-- RLS policies გადაამოწმე Supabase Dashboard-ში.
-
-უფრო მკაცრი შემდეგი ნაბიჯი იქნება `admin_users` ცხრილის დამატება და RLS-ში `auth.uid()`-ით კონკრეტული admin user-ების შემოწმება.
 
 ## ადმინის გამოყენება
 
