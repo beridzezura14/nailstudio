@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BookingForm from "./BookingForm";
 import MyBookings from "./MyBookings";
 import SpecialistsSection, { type Specialist } from "./SpecialistsSection";
 import { createRefresh, watchBookingChannel } from "@/lib/booking-refresh";
+import { validateLocalBookings } from "@/lib/local-bookings";
 import type { SpecialistTimeOff, TimeOffBySpecialist } from "@/lib/availability";
 import { supabase } from "@/lib/supabase";
 
@@ -40,6 +41,10 @@ function readStoredServiceIds() {
 }
 
 export default function Services() {
+  const refreshMonth = useRef<ReturnType<typeof createRefresh> | null>(null);
+  const registerMonthRefresh = useCallback((request: ReturnType<typeof createRefresh> | null) => {
+    refreshMonth.current = request;
+  }, []);
   const [specialists, setSpecialists] = useState<Specialist[]>([]);
   const [timeOffBySpecialist, setTimeOffBySpecialist] = useState<TimeOffBySpecialist>({});
   const [services, setServices] = useState<Service[]>([]);
@@ -101,15 +106,36 @@ export default function Services() {
       };
     });
     const queries = [serviceRows, specialistRows, daysOff];
+    const validate = createRefresh((signal) => validateLocalBookings(async (pairs) => {
+      const { data } = await supabase.rpc("validate_customer_bookings", { p_bookings: pairs })
+        .abortSignal(signal).throwOnError();
+      return data;
+    }));
+    let checked = false;
+    const bookingsChanged = () => {
+      checked = true;
+      validate();
+      refreshMonth.current?.();
+    };
     const stop = watchBookingChannel(supabase, "public-catalog", (channel) => channel
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.bookings" }, bookingsChanged)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.catalog" },
         () => { serviceRows(); specialistRows(); })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.time_off" }, daysOff),
-      () => queries.forEach((query) => query()),
-      () => queries.forEach((query) => query.poll())
+      () => {
+        queries.forEach((query) => query());
+        bookingsChanged();
+      },
+      () => {
+        queries.forEach((query) => query.poll());
+        // A slow or failed initial subscription still gets one validation.
+        if (!checked) bookingsChanged();
+        else refreshMonth.current?.poll();
+      }
     );
     return () => {
       stop();
+      validate.dispose();
       queries.forEach((query) => query.dispose());
     };
   }, []);
@@ -327,6 +353,7 @@ export default function Services() {
             </div>
 
             <BookingForm
+              registerMonthRefresh={registerMonthRefresh}
               services={services}
               specialists={specialists}
               timeOffBySpecialist={timeOffBySpecialist}

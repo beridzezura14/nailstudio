@@ -22,7 +22,7 @@ export function bookingKey(visit: LocalBooking) {
   return JSON.stringify([visit.date, visit.start, visit.specialist]);
 }
 
-function retained(now: number, addition?: LocalBooking, cancelledId?: string) {
+function retained(now: number, addition?: LocalBooking, remove?: (id: string, token: string) => boolean) {
   const raw = localStorage.getItem(bookingsKey);
   let parsed: unknown;
   try {
@@ -51,7 +51,7 @@ function retained(now: number, addition?: LocalBooking, cancelledId?: string) {
     if (typeof bookingId === "string" &&
         /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(bookingId) &&
         typeof cancellationToken === "string" && /^[\da-f]{64}$/.test(cancellationToken)) {
-      if (bookingId === cancelledId) continue;
+      if (remove?.(bookingId, cancellationToken)) continue;
       visit.bookingId = bookingId;
       visit.cancellationToken = cancellationToken;
     }
@@ -69,13 +69,51 @@ function retained(now: number, addition?: LocalBooking, cancelledId?: string) {
   return visits;
 }
 
-export function removeCancelledBooking(bookingId: string) {
+function removeMatching(matches: (id: string, token: string) => boolean) {
   try {
-    retained(Date.now(), undefined, bookingId);
-    window.dispatchEvent(new Event(bookingsKey));
+    let changed = false;
+    retained(Date.now(), undefined, (id, token) => {
+      if (!matches(id, token)) return false;
+      changed = true;
+      return true;
+    });
+    if (changed) window.dispatchEvent(new Event(bookingsKey));
     return true;
   } catch {
     return false;
+  }
+}
+
+export function removeCancelledBooking(bookingId: string) {
+  return removeMatching((id) => id === bookingId);
+}
+
+// Return a deferred update so the refresh queue can discard superseded reads.
+export async function validateLocalBookings(
+  request: (pairs: { booking_id: string; token: string }[]) => Promise<unknown>
+) {
+  const skip = () => {};
+  const pairs = readLocalBookings().flatMap(({ bookingId, cancellationToken }) =>
+    bookingId && cancellationToken ? [{ booking_id: bookingId, token: cancellationToken }] : []
+  );
+  if (!pairs.length || pairs.length > 256) return skip;
+
+  try {
+    const valid = await request(pairs);
+    if (!Array.isArray(valid) || valid.length !== pairs.length ||
+        !valid.every((value) => typeof value === "boolean")) return skip;
+
+    const invalid = pairs.filter((_, index) => valid[index] === false);
+    if (!invalid.length) return skip;
+    return () => {
+      // Re-read storage so a new booking or replacement token survives a late response.
+      removeMatching((id, token) =>
+        invalid.some((pair) => pair.booking_id === id && pair.token === token)
+      );
+    };
+  } catch {
+    // Offline or unavailable RPC: retry on the next signal, never on a timer.
+    return skip;
   }
 }
 

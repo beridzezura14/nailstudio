@@ -48,6 +48,7 @@ interface Specialist {
 }
 
 interface BookingFormProps {
+  registerMonthRefresh: (request: ReturnType<typeof createRefresh> | null) => void;
   services: Service[];
   specialists: Specialist[];
   timeOffBySpecialist: TimeOffBySpecialist;
@@ -76,6 +77,7 @@ function formatDuration(minutes: number) {
 }
 
 export default function BookingForm({
+  registerMonthRefresh,
   services,
   specialists,
   timeOffBySpecialist,
@@ -179,12 +181,14 @@ export default function BookingForm({
       return () => setMonth({ key: monthKey, days });
     });
     refreshMonth.current = request;
+    registerMonthRefresh(request);
     request();
     return () => {
       refreshMonth.current = null;
+      registerMonthRefresh(null);
       request.dispose();
     };
-  }, [selectedSpecialistId, monthKey, rangeStart, rangeEnd]);
+  }, [selectedSpecialistId, monthKey, rangeStart, rangeEnd, registerMonthRefresh]);
 
   useEffect(() => {
     const links = createRefresh(async (signal) => {
@@ -202,14 +206,11 @@ export default function BookingForm({
       return () => setWorkingDaysBySpecialist(groups);
     });
     refreshEligibility.current = { links, days };
-    const refresh = () => refreshMonth.current?.();
     const stop = watchBookingChannel(supabase, "booking-form", (channel) => channel
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "availability_changes", filter: "kind=eq.bookings" }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "specialist_services" }, links)
       .on("postgres_changes", { event: "*", schema: "public", table: "specialist_working_days" }, days),
-      () => { links(); days(); refresh(); },
-      () => { links.poll(); days.poll(); refreshMonth.current?.poll(); },
-      refresh
+      () => { links(); days(); },
+      () => { links.poll(); days.poll(); }
     );
     return () => {
       stop();
