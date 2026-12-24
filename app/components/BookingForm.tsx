@@ -1,5 +1,7 @@
 "use client";
 
+import { calendarLabels, translated, displayDate, durationLabel } from "@/lib/locale";
+import { useTranslations, useLocale } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { AvailableSlot, getAvailableSlots } from "@/lib/scheduling";
@@ -14,22 +16,6 @@ import {
   specialistWorksOnDate,
 } from "@/lib/availability";
 
-const WEEKDAYS = ["ორშ", "სამ", "ოთხ", "ხუთ", "პარ", "შაბ", "კვი"];
-const MONTH_NAMES = [
-  "იანვარი",
-  "თებერვალი",
-  "მარტი",
-  "აპრილი",
-  "მაისი",
-  "ივნისი",
-  "ივლისი",
-  "აგვისტო",
-  "სექტემბერი",
-  "ოქტომბერი",
-  "ნოემბერი",
-  "დეკემბერი",
-];
-
 interface BookingRange {
   id?: string;
   start_time: string;
@@ -39,12 +25,14 @@ interface BookingRange {
 interface Service {
   id: string;
   title: string;
+  title_en: string | null;
   duration_minutes: number;
 }
 
 interface Specialist {
   id: string;
   name: string;
+  name_en: string | null;
 }
 
 interface BookingFormProps {
@@ -69,13 +57,6 @@ function parseDateString(dateString: string) {
   return new Date(year, month - 1, day);
 }
 
-function formatDuration(minutes: number) {
-  if (minutes < 60) return `${minutes}წთ`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest ? `${hours}სთ ${rest}წთ` : `${hours}სთ`;
-}
-
 export default function BookingForm({
   registerMonthRefresh,
   services,
@@ -86,6 +67,11 @@ export default function BookingForm({
   onServiceIdsChange,
   onBooked,
 }: BookingFormProps) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const { weekdays, months } = calendarLabels(t);
+  const formatDuration = (minutes: number) => durationLabel(t, minutes, true);
+
   const [clientName, setClientName] = useState("");
   const [clientPhone, setClientPhone] = useState("");
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -327,7 +313,7 @@ export default function BookingForm({
     );
 
     if (!selectedDateSpecialistAvailable) {
-      showToast("სპეციალისტი არჩეულ დღეს ხელმისაწვდომი არ არის.", "error");
+      showToast(t("unavailableOnSelectedDate"), "error");
       setSelectedDateStr("");
       setSelectedSlot(null);
       setCurrentStep(1);
@@ -335,7 +321,7 @@ export default function BookingForm({
     }
 
     if (!isSelectedSlotAvailable) {
-      showToast("არჩეული დრო უკვე გასულია ან აღარ არის თავისუფალი. აირჩიე სხვა დრო.", "error");
+      showToast(t("slotUnavailable"), "error");
       setSelectedSlot(null);
       return;
     }
@@ -357,7 +343,7 @@ export default function BookingForm({
     setLoading(false);
 
     if (error) {
-      showToast(getBookingErrorMessage(error), "error");
+      showToast(getBookingErrorMessage(t, error), "error");
       if (error.code === "23P01") {
         setSelectedSlot(null);
         setCurrentStep(2);
@@ -387,7 +373,7 @@ export default function BookingForm({
         end: selectedSlot.end,
       });
     }
-    showToast("ჯავშანი წარმატებით დაფიქსირდა!", "success");
+    showToast(t("yourBookingIsConfirmed"), "success");
     setSelectedSlot(null);
     setClientName("");
     setClientPhone("");
@@ -397,9 +383,9 @@ export default function BookingForm({
 
   const calendarDays = getDaysInMonth();
   const wizardSteps = [
-    { number: 1, label: "დღე" },
-    { number: 2, label: "დრო" },
-    { number: 3, label: "კონტაქტი" },
+    { number: 1, label: t("day") },
+    { number: 2, label: t("time") },
+    { number: 3, label: t("contact") },
   ];
 
   return (
@@ -423,7 +409,7 @@ export default function BookingForm({
                     ? "border-[#151716] bg-[#151716] text-white"
                     : "border-[#c9d2c3] bg-white text-[#586256]"
                 }`}
-                aria-label={`ნაბიჯი ${step.number}: ${step.label}`}
+                aria-label={t("stepLabel", { number: step.number, label: step.label })}
               >
                 {step.number}
               </button>
@@ -442,24 +428,24 @@ export default function BookingForm({
       <div className="mb-5 grid gap-2 border-b border-[#dfe6d8] pb-4 sm:grid-cols-3">
         <div className="bg-[#f7f8f5] px-3 py-2">
           <p className="text-[9px] font-black uppercase tracking-[0.22em] text-[#7b8a67]">
-            სერვისები
+            {t("services")}
           </p>
           <p className="mt-1 text-sm font-black">
-            {selectedServices.length || "აირჩიე"} · {formatDuration(totalDuration || 0)}
+            {selectedServices.length || t("choose")} · {formatDuration(totalDuration || 0)}
           </p>
         </div>
         <div className="bg-[#f7f8f5] px-3 py-2">
           <p className="text-[9px] font-black uppercase tracking-[0.22em] text-[#7b8a67]">
-            დღე
+            {t("day")}
           </p>
-          <p className="mt-1 text-sm font-black">{selectedDateStr || "აირჩიე"}</p>
+          <p className="mt-1 text-sm font-black">{selectedDateStr ? displayDate(selectedDateStr, t) : t("choose")}</p>
         </div>
         <div className="bg-[#f7f8f5] px-3 py-2">
           <p className="text-[9px] font-black uppercase tracking-[0.22em] text-[#7b8a67]">
-            საათი
+            {t("timeLabel")}
           </p>
           <p className="mt-1 text-sm font-black">
-            {selectedSlot ? `${selectedSlot.start} - ${selectedSlot.end}` : "აირჩიე"}
+            {selectedSlot ? `${selectedSlot.start} - ${selectedSlot.end}` : t("choose")}
           </p>
         </div>
       </div>
@@ -467,7 +453,7 @@ export default function BookingForm({
       <form onSubmit={handleBooking} className="space-y-5 text-[#151716]">
         <section>
           <h4 className="mb-3 text-xs font-black uppercase tracking-[0.18em]">
-            მონიშნე სერვისები
+            {t("selectServices")}
           </h4>
 
           <div className="grid max-h-36 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
@@ -485,7 +471,7 @@ export default function BookingForm({
                       : "border-[#dfe6d8] text-[#151716] hover:border-[#151716]"
                   }`}
                 >
-                  <span className="font-black">{service.title}</span>
+                  <span className="font-black">{translated(locale, service.title, service.title_en)}</span>
                   <span className={isSelected ? "text-white/70" : "text-[#586256]"}>
                     {formatDuration(service.duration_minutes)}
                   </span>
@@ -497,7 +483,7 @@ export default function BookingForm({
 
         <section>
           <h4 className="mb-3 text-xs font-black uppercase tracking-[0.18em]">
-            სპეციალისტი
+            {t("specialist")}
           </h4>
 
           {eligibleSpecialists.length ? (
@@ -521,14 +507,14 @@ export default function BookingForm({
                         : "border-[#dfe6d8] text-[#151716] hover:border-[#151716]"
                     }`}
                   >
-                    {specialist.name}
+                    {translated(locale, specialist.name, specialist.name_en)}
                   </button>
                 );
               })}
             </div>
           ) : (
             <p className="border border-[#dfe6d8] bg-[#f7f8f5] px-3 py-3 text-sm font-semibold text-[#586256]">
-              არჩეულ სერვისებზე სპეციალისტი ჯერ არ არის მიბმული.
+              {t("noEligibleSpecialist")}
             </p>
           )}
         </section>
@@ -536,12 +522,12 @@ export default function BookingForm({
         {currentStep === 1 ? (
           <section>
             <h4 className="mb-3 text-xs font-black uppercase tracking-[0.18em]">
-              აირჩიე დღე
+              {t("chooseADate")}
             </h4>
 
             <div className="mb-3 flex items-center justify-between border-b border-[#151716] pb-2">
               <h5 className="text-sm font-black uppercase tracking-[0.08em]">
-                {MONTH_NAMES[currentDate.getMonth()]} {currentDate.getFullYear()}
+                {months[currentDate.getMonth()]} {currentDate.getFullYear()}
               </h5>
               <div className="flex gap-3">
                 <button
@@ -549,20 +535,20 @@ export default function BookingForm({
                   onClick={() => handleMonthChange("prev")}
                   className="px-1 text-[10px] font-black uppercase tracking-[0.18em] text-[#7b8a67] transition-colors hover:text-[#151716]"
                 >
-                  წინა
+                  {t("previous")}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleMonthChange("next")}
                   className="px-1 text-[10px] font-black uppercase tracking-[0.18em] text-[#7b8a67] transition-colors hover:text-[#151716]"
                 >
-                  შემდეგი
+                  {t("next")}
                 </button>
               </div>
             </div>
 
             <div className="mb-2 grid grid-cols-7 text-center text-[8px] font-bold tracking-widest text-[#7b8a67]/80">
-              {WEEKDAYS.map((day) => (
+              {weekdays.map((day) => (
                 <div key={day}>{day}</div>
               ))}
             </div>
@@ -626,10 +612,10 @@ export default function BookingForm({
                     title={
                       !specialistIsAvailable
                         ? specialistIsOnVacation
-                          ? "სპეციალისტი ამ დღეს ხელმისაწვდომი არ არის"
-                          : "სპეციალისტი ამ დღეს არ მუშაობს"
+                          ? t("specialistUnavailableHint")
+                          : t("specialistDayOff")
                         : isUnavailable
-                          ? "არჩეული სერვისებისთვის თავისუფალი დრო არ არის"
+                          ? t("noSlotsTooltip")
                           : undefined
                     }
                   >
@@ -649,13 +635,13 @@ export default function BookingForm({
         {currentStep === 2 && selectedDateStr ? (
           <section>
             <h4 className="mb-3 text-xs font-black uppercase tracking-[0.18em]">
-              აირჩიე საათი · {formatDuration(totalDuration)}
+              {t("chooseATime")} {formatDuration(totalDuration)}
             </h4>
 
             <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto pr-1 md:grid-cols-3">
               {availableSlots.length === 0 ? (
                 <p className="text-sm font-semibold text-[#586256]">
-                  {dayBookings ? "ამ დღეს არჩეული სერვისებისთვის თავისუფალი დრო აღარ არის." : "თავისუფალი დრო მოწმდება…"}
+                  {dayBookings ? t("noSlotsForDate") : t("checkingAvailability")}
                 </p>
               ) : (
                 availableSlots.map((slot) => {
@@ -687,7 +673,7 @@ export default function BookingForm({
               onClick={() => setCurrentStep(1)}
               className="mt-4 text-[10px] font-black uppercase tracking-[0.24em] text-[#586256] hover:text-[#151716]"
             >
-              უკან
+              {t("back")}
             </button>
           </section>
         ) : null}
@@ -695,27 +681,27 @@ export default function BookingForm({
         {currentStep === 3 ? (
           <section>
             <h4 className="mb-3 text-xs font-black uppercase tracking-[0.18em]">
-              საკონტაქტო ინფორმაცია
+              {t("contactDetails")}
             </h4>
 
             <div className="grid gap-5 md:grid-cols-2">
               <label className="border-b border-[#c9d2c3] pb-2 transition-colors focus-within:border-[#151716]">
                 <span className="mb-1.5 block text-[9px] font-bold uppercase tracking-[0.3em] text-[#7b8a67]">
-                  სახელი
+                  {t("name")}
                 </span>
                 <input
                   type="text"
                   required
                   value={clientName}
                   onChange={(event) => setClientName(event.target.value)}
-                  placeholder="მარიამი"
+                  placeholder={t("mariam")}
                   className="w-full bg-transparent text-sm font-bold tracking-wide placeholder-[#c9d2c3] focus:outline-none"
                 />
               </label>
 
               <label className="border-b border-[#c9d2c3] pb-2 transition-colors focus-within:border-[#151716]">
                 <span className="mb-1.5 block text-[9px] font-bold uppercase tracking-[0.3em] text-[#7b8a67]">
-                  ტელეფონი
+                  {t("phone")}
                 </span>
                 <input
                   type="tel"
@@ -733,7 +719,7 @@ export default function BookingForm({
               onClick={() => setCurrentStep(2)}
               className="mt-4 text-[10px] font-black uppercase tracking-[0.24em] text-[#586256] hover:text-[#151716]"
             >
-              უკან
+              {t("back")}
             </button>
           </section>
         ) : null}
@@ -744,7 +730,7 @@ export default function BookingForm({
             disabled={loading || !selectedSlot || !primaryService}
             className="w-full bg-[#151716] py-3.5 text-[10px] font-bold uppercase tracking-[0.3em] text-white transition-all hover:bg-[#2f3430] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-neutral-100 disabled:text-neutral-300"
           >
-            {loading ? "იგზავნება..." : "დადასტურება"}
+            {loading ? t("sending") : t("confirm")}
           </button>
         ) : null}
       </form>

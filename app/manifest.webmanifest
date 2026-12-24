@@ -1,0 +1,9 @@
+{
+  "name": "Nail Studio",
+  "short_name": "Nail Studio",
+  "start_url": "/",
+  "icons": [
+    { "src": "/logo/icon.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/logo/favicon.ico", "sizes": "16x16 32x32 48x48", "type": "image/x-icon" }
+  ]
+}

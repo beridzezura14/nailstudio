@@ -1,5 +1,7 @@
 "use client";
 
+import { translated } from "@/lib/locale";
+import { useTranslations, useLocale } from "next-intl";
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { showToast } from "@/lib/toast";
@@ -7,7 +9,9 @@ import { showToast } from "@/lib/toast";
 export interface AdminService {
   id: string;
   title: string;
+  title_en: string | null;
   description: string;
+  description_en: string | null;
   price: number;
   duration_minutes: number;
   active: boolean;
@@ -17,7 +21,9 @@ export interface AdminService {
 const emptyForm = {
   id: "",
   title: "",
+  title_en: "",
   description: "",
+  description_en: "",
   price: "0",
   duration_minutes: "30",
   active: true,
@@ -36,6 +42,8 @@ export function ServiceAdmin({ services, draft, loadError }: {
   draft: ReturnType<typeof useServiceDraft>;
   loadError: string;
 }) {
+  const t = useTranslations();
+  const locale = useLocale();
   const { form, setForm, editingId, setEditingId, loading, setLoading } = draft;
 
   const resetForm = () => {
@@ -48,7 +56,9 @@ export function ServiceAdmin({ services, draft, loadError }: {
     setForm({
       id: service.id,
       title: service.title,
-      description: service.description,
+      title_en: service.title_en ?? "",
+      description: service.description ?? "",
+      description_en: service.description_en ?? "",
       price: String(service.price),
       duration_minutes: String(service.duration_minutes),
       active: service.active,
@@ -65,7 +75,9 @@ export function ServiceAdmin({ services, draft, loadError }: {
     const payload = {
       id: editingId || crypto.randomUUID(),
       title: form.title.trim(),
+      title_en: form.title_en.trim() || null,
       description: form.description.trim(),
+      description_en: form.description_en.trim() || null,
       price: Number(form.price),
       duration_minutes: Number(form.duration_minutes),
       active: form.active,
@@ -79,11 +91,11 @@ export function ServiceAdmin({ services, draft, loadError }: {
     setLoading(false);
 
     if (error) {
-      showToast("შეცდომა: " + error.message, "error");
+      showToast(t("requestFailed"), "error");
       return;
     }
 
-    showToast(editingId ? "სერვისი განახლდა." : "სერვისი დაემატა.", "success");
+    showToast(editingId ? t("serviceUpdated") : t("serviceAdded"), "success");
     resetForm();
   };
 
@@ -94,25 +106,25 @@ export function ServiceAdmin({ services, draft, loadError }: {
       .eq("id", service.id);
 
     if (error) {
-      showToast("შეცდომა: " + error.message, "error");
+      showToast(t("requestFailed"), "error");
       return;
     }
 
-    showToast(service.active ? "სერვისი დაიმალა." : "სერვისი გამოჩნდა.", "success");
+    showToast(service.active ? t("serviceHidden") : t("serviceIsNowVisible"), "success");
   };
 
   const deleteService = async (service: AdminService) => {
-    if (!confirm(`წავშალო სერვისი: ${service.title}?`)) return;
+    if (!confirm(t("deleteService", { title: translated(locale, service.title, service.title_en) }))) return;
 
     const { error } = await supabase.from("services").delete().eq("id", service.id);
 
     if (error) {
-      showToast("შეცდომა: " + error.message, "error");
+      showToast(t("requestFailed"), "error");
       return;
     }
 
     if (editingId === service.id) resetForm();
-    showToast("სერვისი წაიშალა.", "success");
+    showToast(t("serviceDeleted"), "success");
   };
 
   return (
@@ -120,12 +132,12 @@ export function ServiceAdmin({ services, draft, loadError }: {
       <div className="mb-6 flex flex-col gap-3 border-b border-[#c9d2c3] pb-5 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.3em] text-[#7b8a67]">
-            სერვისები
+            {t("services")}
           </p>
-          <h2 className="text-2xl font-black tracking-normal">სერვისების მართვა</h2>
+          <h2 className="text-2xl font-black tracking-normal">{t("manageServices")}</h2>
         </div>
         <p className="text-xs font-bold text-[#586256]">
-          {services.length} სერვისი სულ
+          {t("servicesInTotal", { count: services.length })}
         </p>
       </div>
 
@@ -133,103 +145,136 @@ export function ServiceAdmin({ services, draft, loadError }: {
         <div className="mb-6 border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold leading-6 text-red-700">
           {loadError}
           <br />
-          გაუშვი <span className="font-black">supabase/upsert_services.sql</span>{" "}
-          Supabase SQL Editor-ში და შემდეგ განაახლე გვერდი.
+          {t("run")} <span className="font-black">supabase/upsert_services.sql</span>{" "}
+          {t("sqlRefreshHint")}
         </div>
       )}
 
       <div className="grid gap-6 2xl:grid-cols-[420px_1fr] 2xl:gap-8">
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="grid gap-4 sm:grid-cols-[0.6fr_1fr]">
-            <label className="border-b border-[#c9d2c3] pb-2">
-              <span className="mb-1 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                რიგი
-              </span>
-              <input
-                type="number"
-                min="1"
-                required
-                value={form.sort_order}
-                onChange={(event) =>
-                  setForm({ ...form, sort_order: event.target.value })
-                }
-                className="w-full bg-transparent text-sm font-bold focus:outline-none"
-              />
-            </label>
-
-            <label className="border-b border-[#c9d2c3] pb-2">
-              <span className="mb-1 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                დასახელება
-              </span>
-              <input
-                type="text"
-                required
-                value={form.title}
-                onChange={(event) => setForm({ ...form, title: event.target.value })}
-                placeholder="გელ-ლაქი / შილაკი"
-                className="w-full bg-transparent text-sm font-bold focus:outline-none"
-              />
-            </label>
+        <form onSubmit={handleSubmit} className="catalog-form min-w-0 space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-1">
+            <fieldset>
+              <legend><span>KA</span> <b lang="ka">ქართული</b></legend>
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-[#475243]">
+                  {t("title")}
+                </span>
+                <input
+                  type="text"
+                  required
+                  lang="ka"
+                  value={form.title}
+                  onChange={(event) => setForm({ ...form, title: event.target.value })}
+                  placeholder={t("gelPolishShellac")}
+                  className="text-sm"
+                />
+              </label>
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-[#475243]">
+                  {t("description")}
+                </span>
+                <textarea
+                  rows={2}
+                  lang="ka"
+                  value={form.description}
+                  onChange={(event) =>
+                    setForm({ ...form, description: event.target.value })
+                  }
+                  placeholder={t("shortDescription")}
+                  className="resize-y text-sm"
+                />
+              </label>
+            </fieldset>
+            <fieldset>
+              <legend><span>EN</span> <b lang="en">English</b></legend>
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-[#475243]">
+                  {t("title")}
+                </span>
+                <input
+                  type="text"
+                  lang="en"
+                  value={form.title_en}
+                  onChange={(event) => setForm({ ...form, title_en: event.target.value })}
+                  className="text-sm"
+                />
+              </label>
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-[#475243]">
+                  {t("description")}
+                </span>
+                <textarea
+                  lang="en"
+                  rows={2}
+                  value={form.description_en}
+                  onChange={(event) =>
+                    setForm({ ...form, description_en: event.target.value })
+                  }
+                  className="resize-y text-sm"
+                />
+              </label>
+            </fieldset>
           </div>
 
-          <label className="block border-b border-[#c9d2c3] pb-2">
-            <span className="mb-1 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-              აღწერა
-            </span>
-            <textarea
-              rows={3}
-              value={form.description}
-              onChange={(event) =>
-                setForm({ ...form, description: event.target.value })
-              }
-              placeholder="მოკლე აღწერა"
-              className="w-full resize-none bg-transparent text-sm font-semibold leading-6 focus:outline-none"
-            />
-          </label>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="border-b border-[#c9d2c3] pb-2">
-              <span className="mb-1 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                ფასი
-              </span>
+          <fieldset>
+            <legend>{t("sharedSettings")}</legend>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-[#475243]">
+                  {t("order")}
+                </span>
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={form.sort_order}
+                  onChange={(event) =>
+                    setForm({ ...form, sort_order: event.target.value })
+                  }
+                  className="text-sm"
+                />
+              </label>
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-[#475243]">
+                  {t("price")}
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={form.price}
+                  onChange={(event) => setForm({ ...form, price: event.target.value })}
+                  className="text-sm"
+                />
+              </label>
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-[#475243]">
+                  {t("duration")}
+                </span>
+                <input
+                  type="number"
+                  min="15"
+                  step="15"
+                  required
+                  value={form.duration_minutes}
+                  onChange={(event) =>
+                    setForm({ ...form, duration_minutes: event.target.value })
+                  }
+                  className="text-sm"
+                />
+              </label>
+            </div>
+            <label className="flex min-h-10 items-center gap-2 text-sm font-semibold text-[#475243]">
               <input
-                type="number"
-                min="0"
-                step="0.01"
-                required
-                value={form.price}
-                onChange={(event) => setForm({ ...form, price: event.target.value })}
-                className="w-full bg-transparent text-sm font-bold focus:outline-none"
+                type="checkbox"
+                checked={form.active}
+                onChange={(event) => setForm({ ...form, active: event.target.checked })}
+                className="h-4 w-4 accent-[#151716]"
               />
+              {t("activeService")}
             </label>
-
-            <label className="border-b border-[#c9d2c3] pb-2">
-              <span className="mb-1 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                ხანგრძლივობა
-              </span>
-              <input
-                type="number"
-                min="15"
-                step="15"
-                required
-                value={form.duration_minutes}
-                onChange={(event) =>
-                  setForm({ ...form, duration_minutes: event.target.value })
-                }
-                className="w-full bg-transparent text-sm font-bold focus:outline-none"
-              />
-            </label>
-          </div>
-
-          <label className="flex items-center gap-3 text-sm font-bold text-[#586256]">
-            <input
-              type="checkbox"
-              checked={form.active}
-              onChange={(event) => setForm({ ...form, active: event.target.checked })}
-              className="h-4 w-4 accent-[#151716]"
-            />
-            აქტიური სერვისი
-          </label>
+          </fieldset>
 
           <div className="flex gap-2">
             <button
@@ -237,7 +282,7 @@ export function ServiceAdmin({ services, draft, loadError }: {
               disabled={loading}
               className="bg-[#151716] px-5 py-3 text-[10px] font-bold uppercase tracking-[0.25em] text-white transition-colors hover:bg-[#2f3430] disabled:bg-[#c9d2c3]"
             >
-              {loading ? "ინახება..." : editingId ? "განახლება" : "დამატება"}
+              {loading ? t("saving") : editingId ? t("update") : t("add")}
             </button>
             {editingId && (
               <button
@@ -245,7 +290,7 @@ export function ServiceAdmin({ services, draft, loadError }: {
                 onClick={resetForm}
                 className="border border-[#c9d2c3] px-5 py-3 text-[10px] font-bold uppercase tracking-[0.25em] text-[#151716]"
               >
-                გაუქმება
+                {t("cancel")}
               </button>
             )}
           </div>
@@ -266,17 +311,17 @@ export function ServiceAdmin({ services, draft, loadError }: {
               <div>
                 <div className="flex flex-wrap items-center gap-3">
                   <h3 className="text-base font-black text-[#151716]">
-                    {service.title}
+                    {translated(locale, service.title, service.title_en)}
                   </h3>
                   <span className="text-xs font-bold text-[#586256]">
-                    {service.duration_minutes} წთ
+                    {service.duration_minutes} {t("min")}
                   </span>
                   <span className="text-xs font-bold text-[#586256]">
                     ₾{service.price}
                   </span>
                 </div>
                 <p className="mt-2 text-sm leading-6 text-[#586256]">
-                  {service.description}
+                  {translated(locale, service.description ?? "", service.description_en)}
                 </p>
               </div>
 
@@ -286,21 +331,21 @@ export function ServiceAdmin({ services, draft, loadError }: {
                   onClick={() => startEdit(service)}
                   className="border border-[#c9d2c3] px-3 py-2 text-[10px] font-bold text-[#151716] hover:bg-[#f2f5ee]"
                 >
-                  შეცვლა
+                  {t("editLabel")}
                 </button>
                 <button
                   type="button"
                   onClick={() => toggleActive(service)}
                   className="border border-[#c9d2c3] px-3 py-2 text-[10px] font-bold text-[#586256] hover:bg-[#f2f5ee]"
                 >
-                  {service.active ? "დამალვა" : "გამოჩენა"}
+                  {service.active ? t("hide") : t("show")}
                 </button>
                 <button
                   type="button"
                   onClick={() => deleteService(service)}
                   className="border border-transparent px-3 py-2 text-[10px] font-bold text-red-600 hover:border-red-200 hover:bg-red-50"
                 >
-                  წაშლა
+                  {t("delete")}
                 </button>
               </div>
             </div>

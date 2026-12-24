@@ -1,8 +1,12 @@
 "use client";
 
+import StudioLogo from "@/app/components/StudioLogo";
+import ka from "@/messages/ka.json";
+import { calendarLabels, translated, displayDate, durationLabel } from "@/lib/locale";
+import { useTranslations, useLocale } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { Link, LanguageSwitcher } from "@/app/components/Language";
 import { supabase } from "@/lib/supabase";
 import { createRefresh, useBookingClock, watchBookingChannel } from "@/lib/booking-refresh";
 import { createBookingTracker } from "@/lib/booking-notifications";
@@ -28,29 +32,6 @@ import {
   specialistIsTimeOffOnDate,
   specialistWorksOnDate,
 } from "@/lib/availability";
-
-const WEEKDAYS = ["ორშ", "სამ", "ოთხ", "ხუთ", "პარ", "შაბ", "კვი"];
-const MONTH_NAMES = [
-  "იანვარი",
-  "თებერვალი",
-  "მარტი",
-  "აპრილი",
-  "მაისი",
-  "ივნისი",
-  "ივლისი",
-  "აგვისტო",
-  "სექტემბერი",
-  "ოქტომბერი",
-  "ნოემბერი",
-  "დეკემბერი",
-];
-
-const BOOKING_SOURCE_OPTIONS = [
-  { value: "phone", label: "ტელეფონი" },
-  { value: "instagram", label: "ინსტაგრამი" },
-  { value: "facebook", label: "ფეისბუქი" },
-  { value: "other", label: "სხვა" },
-];
 
 const ARCHIVE_PAGE_SIZE = 10;
 
@@ -102,13 +83,6 @@ function getDaysInMonth(baseDate: Date) {
   return days;
 }
 
-function formatDuration(minutes: number) {
-  if (minutes < 60) return `${minutes} წთ`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest ? `${hours}სთ ${rest}წთ` : `${hours}სთ`;
-}
-
 function TrashIcon() {
   return (
     <svg
@@ -135,13 +109,6 @@ function escapeCsvCell(value: string | number | null | undefined) {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
-function getBookingStatusLabel(status?: string | null) {
-  if (status === "completed") return "შესრულებული";
-  if (status === "archived") return "არქივი";
-  if (status === "cancelled") return "გაუქმებული";
-  return "აქტიური";
-}
-
 function isBookingOverdue(booking: Booking, todayStr: string, currentMinutes: number) {
   if (booking.status === "completed" || booking.status === "archived") return false;
   if (booking.booking_date < todayStr) return true;
@@ -160,16 +127,43 @@ function isBookingCurrent(booking: Booking, todayStr: string, currentMinutes: nu
 }
 
 export function BookingAdmin() {
+  const t = useTranslations();
+  const locale = useLocale();
+  const { weekdays, months } = calendarLabels(t);
+  const BOOKING_SOURCE_OPTIONS = [
+    { value: "phone", stored: ka.phone, label: t("phone") },
+    { value: "instagram", stored: ka.instagram, label: t("instagram") },
+    { value: "facebook", stored: ka.facebook, label: t("facebook") },
+    { value: "other", stored: ka.other, label: t("other") },
+  ];
+  function sourceName(value?: string | null) {
+    if (value === "online" || value === ka.online) return t("online");
+    return BOOKING_SOURCE_OPTIONS.find((source) => source.stored === value)?.label || value || t("none");
+  }
+  const formatDuration = (minutes: number) => durationLabel(t, minutes);
+  function getBookingStatusLabel(status?: string | null) {
+    if (status === "completed") return t("completed");
+    if (status === "archived") return t("archive");
+    if (status === "cancelled") return t("cancelled");
+    return t("active");
+  }
+
   const router = useRouter();
   const serviceDraft = useServiceDraft();
   const specialistDraft = useSpecialistDraft();
   const [bookings, setBookings] = useState<BookingWithServices[]>([]);
-  const [allServices, setAllServices] = useState<AdminService[]>([]);
-  const [allSpecialists, setAllSpecialists] = useState<AdminSpecialist[]>([]);
+  const [serviceRowsRaw, setAllServices] = useState<AdminService[]>([]);
+  const [specialistRowsRaw, setAllSpecialists] = useState<AdminSpecialist[]>([]);
   const [serviceIdsBySpecialistId, setServiceIdsBySpecialistId] = useState<Record<string, string[]>>({});
   const [readErrors, setReadErrors] = useState<Record<string, boolean>>({});
   const refreshBookings = useRef<() => void>(() => {});
   const notifications = useRef<BookingNotificationHandle>(null);
+  const allServices = useMemo(() => serviceRowsRaw.map((s) => ({
+    ...s, title: translated(locale, s.title, s.title_en),
+  })), [serviceRowsRaw, locale]);
+  const allSpecialists = useMemo(() => specialistRowsRaw.map((s) => ({
+    ...s, name: translated(locale, s.name, s.name_en),
+  })), [specialistRowsRaw, locale]);
   const services = useMemo(() => allServices.filter((s) => s.active), [allServices]);
   const specialists = useMemo(() => allSpecialists.filter((s) => s.active), [allSpecialists]);
   const bookingServicesByBookingId = useMemo(() => {
@@ -215,7 +209,7 @@ export function BookingAdmin() {
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
-    showToast("ადმინ პანელიდან გამოხვედით.", "success");
+    showToast(t("youHaveSignedOut"), "success");
     router.replace("/admin/login");
   };
 
@@ -319,7 +313,7 @@ export function BookingAdmin() {
 
     const serviceRows = createRefresh(async (signal) => {
       const { data } = await supabase.from("services")
-        .select("id, title, description, price, duration_minutes, active, sort_order")
+        .select("id, title, title_en, description, description_en, price, duration_minutes, active, sort_order")
         .order("sort_order").abortSignal(signal).throwOnError();
       return () => {
         recovered("services");
@@ -331,7 +325,7 @@ export function BookingAdmin() {
 
     const specialistRows = createRefresh(async (signal) => {
       const { data } = await supabase.from("specialists")
-        .select("id, name, active, sort_order").order("sort_order").abortSignal(signal).throwOnError();
+        .select("id, name, name_en, active, sort_order").order("sort_order").abortSignal(signal).throwOnError();
       return () => {
         recovered("specialists");
         setAllSpecialists(data);
@@ -434,26 +428,26 @@ export function BookingAdmin() {
   const selectedDateBookings = formBookingsByDate[selectedDateStr] || [];
   // An empty successful schedule is valid. Undefined means the first read is pending.
   const scheduleNotice = readErrors.days || readErrors.timeOff
-    ? "განრიგი ვერ ჩაიტვირთა"
+    ? t("unableToLoadTheSchedule")
     : readErrors.days === undefined || readErrors.timeOff === undefined
-    ? "განრიგი იტვირთება…"
+    ? t("loadingSchedule")
     : "";
 
   const combinedNotice = readErrors.specialists
-    ? "სპეციალისტები ვერ ჩაიტვირთა"
+    ? t("unableToLoadSpecialists")
     : readErrors.specialists === undefined
-    ? "განრიგი იტვირთება…"
+    ? t("loadingSchedule")
     : scheduleNotice;
 
   function unavailableLabel(id: string, date: Date, day: string) {
     if (!id || !day) return "";
     if (scheduleNotice) return scheduleNotice;
     if (specialistWorksOnDate(id, date, workingDaysBySpecialist, timeOffBySpecialist, day)) return "";
-    if (!specialistIsTimeOffOnDate(id, timeOffBySpecialist, day)) return "არ მუშაობს";
+    if (!specialistIsTimeOffOnDate(id, timeOffBySpecialist, day)) return t("dayOff");
     const period = timeOffBySpecialist[id].find(
       (row) => row.start_date <= day && day <= row.end_date
     );
-    return period?.reason?.trim() || "არ არის ადგილზე";
+    return period?.reason?.trim() || t("away");
   }
 
   const formLabel = selectedDateStr && unavailableLabel(
@@ -560,8 +554,8 @@ export function BookingAdmin() {
     const sourceLabel =
       bookingSource === "other"
         ? customBookingSource.trim()
-        : BOOKING_SOURCE_OPTIONS.find((source) => source.value === bookingSource)?.label;
-    const normalizedSource = sourceLabel || "ტელეფონი";
+        : BOOKING_SOURCE_OPTIONS.find((source) => source.value === bookingSource)?.stored;
+    const normalizedSource = sourceLabel || ka.phone;
 
     setLoading(true);
 
@@ -571,7 +565,7 @@ export function BookingAdmin() {
 
     if (!isSelectedSlotAvailable) {
       setLoading(false);
-      showToast("არჩეული დრო უკვე გასულია ან აღარ არის თავისუფალი. აირჩიე სხვა დრო.", "error");
+      showToast(t("slotUnavailable"), "error");
       setSelectedSlot(null);
       return;
     }
@@ -594,7 +588,7 @@ export function BookingAdmin() {
     setLoading(false);
 
     if (error) {
-      showToast(getBookingErrorMessage(error), "error");
+      showToast(getBookingErrorMessage(t, error), "error");
       if (error.code === "23P01") {
         setSelectedSlot(null);
         refreshBookings.current();
@@ -610,7 +604,7 @@ export function BookingAdmin() {
     }
 
     refreshBookings.current();
-    if (editingBooking) showToast("ჯავშანი განახლდა.", "success");
+    if (editingBooking) showToast(t("bookingUpdated"), "success");
     setSelectedScheduleDateStr(selectedDateStr);
     setScheduleMonthDate(new Date(selectedDateStr));
     resetForm();
@@ -619,7 +613,7 @@ export function BookingAdmin() {
   const startEdit = (booking: Booking) => {
     const bookingDate = new Date(booking.booking_date);
     const matchedSource = BOOKING_SOURCE_OPTIONS.find(
-      (source) => source.label === booking.booking_source
+      (source) => source.stored === booking.booking_source
     );
     const bookingServices = bookingServicesByBookingId[booking.id] || [];
 
@@ -650,7 +644,7 @@ export function BookingAdmin() {
   };
 
   const handleComplete = async (id: string) => {
-    if (!confirm("მოვნიშნო ეს ჯავშანი შესრულებულად?")) return;
+    if (!confirm(t("markThisBookingAsCompleted"))) return;
     setOpenBookingMenuId(null);
 
     const completedAt = new Date().toISOString();
@@ -667,26 +661,24 @@ export function BookingAdmin() {
 
     if (error) {
       showToast(
-        "შეცდომა: " +
-          error.message +
-          ". გაუშვი Supabase SQL Editor-ში supabase/add_booking_archive_status.sql.",
+        t("couldNotArchiveTheBooking"),
         "error"
       );
       return;
     }
 
     if (!data?.id) {
-      showToast("ჯავშნის არქივში გადატანა ვერ მოხერხდა.", "error");
+      showToast(t("couldNotArchiveTheBooking"), "error");
       return;
     }
 
     refreshBookings.current();
     if (editingBooking?.id === id) resetForm();
-    showToast("ჯავშანი შესრულებულად მოინიშნა.", "success");
+    showToast(t("bookingMarkedAsCompleted"), "success");
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("წავშალო ეს ჯავშანი?")) return;
+    if (!confirm(t("deleteThisBooking"))) return;
     setOpenBookingMenuId(null);
 
     const { data, error } = await supabase
@@ -696,13 +688,13 @@ export function BookingAdmin() {
       .select("id");
 
     if (error) {
-      showToast("შეცდომა: " + error.message, "error");
+      showToast(t("requestFailed"), "error");
       return;
     }
 
     if (!data?.length) {
       showToast(
-        "ჯავშანი ვერ წაიშალა. გაუშვი Supabase SQL Editor-ში supabase/allow_booking_cancel.sql.",
+        t("bookingDeleteFailed"),
         "error"
       );
       return;
@@ -711,13 +703,13 @@ export function BookingAdmin() {
     refreshBookings.current();
     if (editingBooking?.id === id) resetForm();
     if (bookings.find((booking) => booking.id === id)?.status !== "scheduled") {
-      showToast("ჯავშანი წაიშალა.", "success");
+      showToast(t("bookingDeleted"), "success");
     }
   };
 
   const exportBookingsToCsv = () => {
     if (!bookings.length) {
-      showToast("ექსპორტისთვის ჯავშნები არ არის.", "info");
+      showToast(t("thereAreNoBookingsToExport"), "info");
       return;
     }
 
@@ -728,18 +720,18 @@ export function BookingAdmin() {
     );
 
     const header = [
-      "თარიღი",
-      "დაწყება",
-      "დასრულება",
-      "კლიენტი",
-      "ტელეფონი",
-      "სპეციალისტი",
-      "სერვისები",
-      "ჯამური ხანგრძლივობა",
-      "წყარო",
-      "სტატუსი",
-      "შესრულების დრო",
-      "არქივის დრო",
+      t("date"),
+      t("start"),
+      t("end"),
+      t("client"),
+      t("phone"),
+      t("specialist"),
+      t("services"),
+      t("totalDuration"),
+      t("source"),
+      t("status"),
+      t("completedAt"),
+      t("archivedAt"),
     ];
 
     const rows = sortedBookings.map((booking) => {
@@ -758,7 +750,7 @@ export function BookingAdmin() {
       );
       const specialistName =
         specialists.find((specialist) => specialist.id === booking.specialist_id)
-          ?.name || "სპეციალისტი არ არის";
+          ?.name || t("noSpecialist");
 
       return [
         booking.booking_date,
@@ -768,9 +760,9 @@ export function BookingAdmin() {
         booking.client_phone,
         specialistName,
         bookingServices.map((service) => service.title).join(", ") ||
-          "სერვისი არ არის არჩეული",
+          t("noServiceSelected"),
         totalDuration ? formatDuration(totalDuration) : "",
-        booking.booking_source || "არ არის",
+        sourceName(booking.booking_source),
         getBookingStatusLabel(booking.status),
         booking.completed_at || "",
         booking.archived_at || "",
@@ -792,7 +784,7 @@ export function BookingAdmin() {
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-    showToast("CSV ფაილი ჩამოიტვირთა.", "success");
+    showToast(t("csvDownloaded"), "success");
   };
 
   const formCalendarDays = getDaysInMonth(formMonthDate);
@@ -800,28 +792,25 @@ export function BookingAdmin() {
   const totalBusinessMinutes = BUSINESS_END_MINUTES - BUSINESS_START_MINUTES;
 
   const adminSections = [
-    { id: "booking" as const, label: "ჯავშნები" },
-    { id: "service" as const, label: "სერვისები" },
-    { id: "specialist" as const, label: "სპეციალისტები" },
+    { id: "booking" as const, label: t("bookings") },
+    { id: "service" as const, label: t("services") },
+    { id: "specialist" as const, label: t("specialists") },
   ];
 
   return (
     <main className="min-h-screen w-full bg-[#eef2ea] text-[#151716]">
       <div className="min-h-screen">
         <header className="sticky top-0 z-40 border-b border-[#c9d2c3] bg-white/95 px-3 py-3 shadow-[0_10px_35px_rgba(21,23,22,0.04)] backdrop-blur md:px-5 lg:px-8">
-          <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3">
-            <div>
-              <div>
-                <p className="text-[9px] font-bold uppercase tracking-[0.24em] text-[#7b8a67] sm:text-[10px] sm:tracking-[0.32em]">
-                  ფრჩხილის სტუდია
-                </p>
-                <h1 className="mt-0.5 text-lg font-black uppercase tracking-normal sm:text-2xl">
-                  ადმინი
-                </h1>
-              </div>
+          <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-1 sm:gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <StudioLogo compact />
+              <h1 className="truncate text-lg font-black uppercase tracking-normal sm:text-2xl">
+                {t("admin")}
+              </h1>
             </div>
 
             <div className="flex shrink-0 justify-end">
+              <LanguageSwitcher />
               <BookingNotifications ref={notifications} services={allServices} specialists={allSpecialists} />
               <div className="relative">
                 <button
@@ -829,12 +818,12 @@ export function BookingAdmin() {
                   onClick={() => setProfileMenuOpen((current) => !current)}
                   className="flex min-h-10 items-center justify-center gap-2 border border-[#dfe6d8] px-3 py-2 text-[10px] font-black uppercase tracking-[0.14em] text-[#586256] transition-colors hover:border-[#151716] hover:text-[#151716] sm:px-4"
                   aria-expanded={profileMenuOpen}
-                  aria-label="ადმინის მენიუ"
+                  aria-label={t("adminMenu")}
                 >
                   <span className="grid h-7 w-7 place-items-center rounded-full bg-[#151716] text-xs text-white">
-                    ა
+                    {t("a")}
                   </span>
-                  მენიუ
+                  {t("menu")}
                 </button>
 
                 {profileMenuOpen ? (
@@ -872,7 +861,7 @@ export function BookingAdmin() {
                           : "text-[#151716] hover:bg-[#f2f5ee]"
                       }`}
                     >
-                      შესრულებული
+                      {t("completed")}
                     </button>
                     <button
                       type="button"
@@ -883,21 +872,21 @@ export function BookingAdmin() {
                       }}
                       className="block w-full px-3 py-3 text-left text-[10px] font-black uppercase tracking-[0.14em] text-[#151716] hover:bg-[#f2f5ee]"
                     >
-                      პაროლის შეცვლა
+                      {t("changePassword")}
                     </button>
                     <Link
                       href="/"
                       prefetch={false}
                       className="block px-3 py-3 text-[10px] font-black uppercase tracking-[0.14em] text-[#586256] transition-colors hover:bg-[#f2f5ee] hover:text-[#151716]"
                     >
-                      მთავარი
+                      {t("home")}
                     </Link>
                     <button
                       type="button"
                       onClick={handleSignOut}
                       className="block w-full px-3 py-3 text-left text-[10px] font-black uppercase tracking-[0.14em] text-red-600 transition-colors hover:bg-red-50"
                     >
-                      გამოსვლა
+                      {t("signOut")}
                     </button>
                   </div>
                 ) : null}
@@ -916,23 +905,23 @@ export function BookingAdmin() {
           <div className="mb-5 flex flex-col gap-3 border-b border-[#c9d2c3] pb-4 sm:mb-8 sm:flex-row sm:items-end sm:justify-between sm:pb-6">
             <div>
               <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.35em] text-[#7b8a67]">
-                მართვა
+                {t("management")}
               </p>
               <h2 className="text-2xl font-black uppercase tracking-normal md:text-4xl">
                 {activeAdminSection === "booking"
-                  ? "ჯავშნები"
+                  ? t("bookings")
                   : activeAdminSection === "service"
-                    ? "სერვისები"
+                    ? t("services")
                     : activeAdminSection === "specialist"
-                      ? "სპეციალისტები"
-                      : "შესრულებული"}
+                      ? t("specialists")
+                      : t("completed")}
               </h2>
             </div>
             <div className="flex flex-col gap-2 sm:items-end">
               <p className="text-xs font-bold tracking-widest text-[#7b8a67]">
                 {activeAdminSection === "archive"
-                  ? `სულ: ${completedBookings.length} შესრულებული`
-                  : `სულ: ${activeBookings.length} აქტიური`}
+                  ? t("completedCount", { count: completedBookings.length })
+                  : t("activeCount", { count: activeBookings.length })}
               </p>
               {activeAdminSection === "booking" || activeAdminSection === "archive" ? (
                 <button
@@ -940,26 +929,26 @@ export function BookingAdmin() {
                   onClick={exportBookingsToCsv}
                   className="border border-[#151716] px-4 py-2.5 text-[10px] font-black uppercase tracking-[0.14em] text-[#151716] transition-colors hover:bg-[#151716] hover:text-white"
                 >
-                  Excel-ში გადმოწერა
+                  {t("downloadForExcel")}
                 </button>
               ) : null}
             </div>
           </div>
 
           {activeAdminSection === "service" && (
-            <ServiceAdmin services={allServices} draft={serviceDraft}
-              loadError={readErrors.services ? "სერვისები ვერ ჩაიტვირთა." : ""} />
+            <ServiceAdmin services={serviceRowsRaw} draft={serviceDraft}
+              loadError={readErrors.services ? t("couldNotLoadServices") : ""} />
           )}
 
           {activeAdminSection === "specialist" && (
             <SpecialistAdmin
               draft={specialistDraft}
-              specialists={allSpecialists}
+              specialists={specialistRowsRaw}
               services={services}
               serviceIdsBySpecialistId={serviceIdsBySpecialistId}
               workingDaysBySpecialist={workingDaysBySpecialist}
               timeOffBySpecialist={timeOffBySpecialist}
-              loadError={Object.values(readErrors).some(Boolean) ? "სპეციალისტები ვერ ჩაიტვირთა." : ""}
+              loadError={Object.values(readErrors).some(Boolean) ? t("couldNotLoadSpecialists") : ""}
             />
           )}
 
@@ -968,21 +957,21 @@ export function BookingAdmin() {
               <div className="mb-6 flex flex-col gap-3 border-b border-[#c9d2c3] pb-5 sm:flex-row sm:items-end sm:justify-between">
                 <div>
                   <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.3em] text-[#7b8a67]">
-                    არქივი
+                    {t("archive")}
                   </p>
                   <h2 className="text-2xl font-black tracking-normal">
-                    შესრულებული ჯავშნები
+                    {t("completedBookings")}
                   </h2>
                 </div>
                 <p className="text-xs font-bold text-[#586256]">
-                  {filteredCompletedBookings.length} / {completedBookings.length} ჩანაწერი
+                  {filteredCompletedBookings.length} / {completedBookings.length} {t("records")}
                 </p>
               </div>
 
               <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
                 <label className="border-b border-[#c9d2c3] pb-2">
                   <span className="mb-1 block text-[9px] font-bold uppercase tracking-[0.24em] text-[#7b8a67]">
-                    ძებნა
+                    {t("search")}
                   </span>
                   <input
                     type="search"
@@ -991,7 +980,7 @@ export function BookingAdmin() {
                       setArchiveSearch(event.target.value);
                       setArchivePage(1);
                     }}
-                    placeholder="სახელი, ტელეფონი, თარიღი, სპეციალისტი ან სერვისი"
+                    placeholder={t("archiveSearchPlaceholder")}
                     className="w-full bg-transparent text-sm font-bold text-[#151716] placeholder:text-[#9aa697] focus:outline-none"
                   />
                 </label>
@@ -1004,7 +993,7 @@ export function BookingAdmin() {
                     }}
                     className="border border-[#dfe6d8] px-4 py-2.5 text-[10px] font-black uppercase tracking-[0.14em] text-[#586256] transition-colors hover:border-[#151716] hover:text-[#151716]"
                   >
-                    გასუფთავება
+                    {t("clear")}
                   </button>
                 ) : null}
               </div>
@@ -1026,7 +1015,7 @@ export function BookingAdmin() {
                     const specialistName =
                       specialists.find(
                         (specialist) => specialist.id === booking.specialist_id
-                      )?.name || "სპეციალისტი არ არის";
+                      )?.name || t("noSpecialist");
 
                     return (
                       <div
@@ -1035,7 +1024,7 @@ export function BookingAdmin() {
                       >
                         <div>
                           <p className="text-sm font-black text-green-900">
-                            {booking.booking_date}
+                            {displayDate(booking.booking_date, t)}
                           </p>
                           <p className="mt-1 text-xs font-bold text-green-900/70">
                             {booking.start_time.substring(0, 5)} -{" "}
@@ -1053,7 +1042,7 @@ export function BookingAdmin() {
                             </span>
                             <span>{booking.client_phone}</span>
                             <span>{specialistName}</span>
-                            <span>{booking.booking_source || "არ არის"}</span>
+                            <span>{sourceName(booking.booking_source)}</span>
                           </div>
                           <div className="mt-3 flex flex-wrap gap-1.5">
                             {bookingServices.length ? (
@@ -1067,7 +1056,7 @@ export function BookingAdmin() {
                               ))
                             ) : (
                               <span className="border border-[#c8dec0] bg-white px-2 py-1 text-[10px] font-black text-green-900/70">
-                                სერვისი არ არის არჩეული
+                                {t("noServiceSelected")}
                               </span>
                             )}
                           </div>
@@ -1079,7 +1068,7 @@ export function BookingAdmin() {
                           className="flex items-center justify-center gap-2 border border-transparent px-3 py-2 text-[10px] font-black uppercase tracking-[0.14em] text-red-600 transition-colors hover:border-red-200 hover:bg-red-50 sm:justify-start"
                         >
                           <TrashIcon />
-                          წაშლა
+                          {t("delete")}
                         </button>
                       </div>
                     );
@@ -1088,7 +1077,7 @@ export function BookingAdmin() {
 
                   <div className="mt-5 flex flex-col gap-3 border-t border-[#dfe6d8] pt-4 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-xs font-bold text-[#586256]">
-                      გვერდი {currentArchivePage} / {archivePageCount}
+                      {t("page")} {currentArchivePage} / {archivePageCount}
                     </p>
                     <div className="flex gap-2">
                       <button
@@ -1099,7 +1088,7 @@ export function BookingAdmin() {
                         }
                         className="border border-[#dfe6d8] px-4 py-2.5 text-[10px] font-black uppercase tracking-[0.14em] text-[#586256] transition-colors hover:border-[#151716] hover:text-[#151716] disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        წინა
+                        {t("previous")}
                       </button>
                       <button
                         type="button"
@@ -1111,19 +1100,19 @@ export function BookingAdmin() {
                         }
                         className="border border-[#dfe6d8] px-4 py-2.5 text-[10px] font-black uppercase tracking-[0.14em] text-[#586256] transition-colors hover:border-[#151716] hover:text-[#151716] disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        შემდეგი
+                        {t("next")}
                       </button>
                     </div>
                   </div>
                 </>
                 ) : (
                   <p className="border border-[#d9ead0] bg-[#f2f8ed] p-4 text-sm font-semibold text-green-800">
-                    ძებნით ჩანაწერი ვერ მოიძებნა.
+                    {t("noMatchingRecords")}
                   </p>
                 )
               ) : (
                 <p className="border border-[#d9ead0] bg-[#f2f8ed] p-4 text-sm font-semibold text-green-800">
-                  შესრულებული ჯავშნები ჯერ არ არის.
+                  {t("noCompletedBookingsYet")}
                 </p>
               )}
             </section>
@@ -1134,17 +1123,17 @@ export function BookingAdmin() {
         <div className="w-full shrink-0 border border-[#c9d2c3] bg-white p-4 shadow-[0_15px_40px_rgba(21,23,22,0.02)] sm:p-6 2xl:w-[420px]">
           <div className="mb-6">
             <p className="mb-1 text-[9px] font-bold uppercase tracking-[0.3em] text-[#7b8a67]">
-              {editingBooking ? "ცვლილება" : "ხელით დამატება"}
+              {editingBooking ? t("edit") : t("manualEntry")}
             </p>
             <h2 className="text-xl font-black uppercase tracking-normal">
-              {editingBooking ? "ჯავშნის რედაქტირება" : "ჯავშნის ხელით დამატება"}
+              {editingBooking ? t("editBooking") : t("addBookingManually")}
             </h2>
           </div>
 
           <form onSubmit={handleAdminSubmit} className="space-y-5">
             <div>
               <span className="mb-2 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                სერვისები
+                {t("services")}
               </span>
               <div className="grid max-h-44 gap-2 overflow-y-auto pr-1">
                 {services.map((service) => {
@@ -1171,20 +1160,20 @@ export function BookingAdmin() {
                         onClick={() => selectOnlyService(service.id)}
                         className="border border-[#dfe6d8] px-3 text-[9px] font-black uppercase tracking-[0.16em] text-[#586256] transition-colors hover:border-[#151716] hover:text-[#151716]"
                       >
-                        მხოლოდ
+                        {t("only")}
                       </button>
                     </div>
                   );
                 })}
               </div>
               <p className="mt-2 text-[10px] font-bold text-[#586256]">
-                ჯამური ხანგრძლივობა: {formatDuration(selectedDuration || SLOT_STEP_MINUTES)}
+                {t("totalDurationLabel")} {formatDuration(selectedDuration || SLOT_STEP_MINUTES)}
               </p>
             </div>
 
             <label className="block border-b border-[#c9d2c3] pb-1.5 focus-within:border-[#151716]">
               <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                სპეციალისტი
+                {t("specialist")}
               </span>
               <select
                 required
@@ -1195,7 +1184,7 @@ export function BookingAdmin() {
                 }}
                 className="w-full bg-transparent text-sm font-bold text-[#151716] focus:outline-none"
               >
-                <option value="">აირჩიე სპეციალისტი</option>
+                <option value="">{t("chooseASpecialist")}</option>
                 {eligibleSpecialists.map((specialist) => (
                   <option key={specialist.id} value={specialist.id}>
                     {specialist.name}
@@ -1207,7 +1196,7 @@ export function BookingAdmin() {
             <div className="grid grid-cols-2 gap-4">
               <label className="border-b border-[#c9d2c3] pb-1.5 focus-within:border-[#151716]">
                 <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                  კლიენტის სახელი
+                  {t("clientName")}
                 </span>
                 <input
                   type="text"
@@ -1221,7 +1210,7 @@ export function BookingAdmin() {
 
               <label className="border-b border-[#c9d2c3] pb-1.5 focus-within:border-[#151716]">
                 <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                  ტელეფონი
+                  {t("phone")}
                 </span>
                 <input
                   type="tel"
@@ -1237,7 +1226,7 @@ export function BookingAdmin() {
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="border-b border-[#c9d2c3] pb-1.5 focus-within:border-[#151716]">
                 <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                  ჯავშნის წყარო
+                  {t("bookingSource")}
                 </span>
                 <select
                   value={bookingSource}
@@ -1255,7 +1244,7 @@ export function BookingAdmin() {
               {bookingSource === "other" && (
                 <label className="border-b border-[#c9d2c3] pb-1.5 focus-within:border-[#151716]">
                   <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                    სხვა წყარო
+                    {t("otherSource")}
                   </span>
                   <input
                     type="text"
@@ -1272,20 +1261,20 @@ export function BookingAdmin() {
             <div className="border-t border-[#c9d2c3]/30 pt-2">
               <div className="mb-4 flex items-center justify-between border-b border-[#c9d2c3]/60 pb-2">
                 <h3 className="text-sm font-black uppercase tracking-wider text-[#151716]">
-                  {MONTH_NAMES[formMonthDate.getMonth()]}
+                  {months[formMonthDate.getMonth()]}
                 </h3>
                 <div className="flex space-x-3 text-[9px] font-bold uppercase tracking-[0.1em] text-[#7b8a67]">
                   <button type="button" onClick={() => handleMonthChange("prev")}>
-                    წინა
+                    {t("previous")}
                   </button>
                   <button type="button" onClick={() => handleMonthChange("next")}>
-                    შემდეგი
+                    {t("next")}
                   </button>
                 </div>
               </div>
 
               <div className="mb-2 grid grid-cols-7 text-center text-[8px] font-bold uppercase tracking-wider text-[#7b8a67]/60">
-                {WEEKDAYS.map((day) => (
+                {weekdays.map((day) => (
                   <div key={day}>{day}</div>
                 ))}
               </div>
@@ -1326,7 +1315,7 @@ export function BookingAdmin() {
                         </span>
                         {!isPast && label && !scheduleNotice ? (
                           <span className="mt-0.5 text-[6px] font-black uppercase leading-none">
-                            არ
+                            {t("off")}
                           </span>
                         ) : null}
                       </button>
@@ -1339,14 +1328,14 @@ export function BookingAdmin() {
             {selectedDateStr && (
               <div className="space-y-1.5 border-t border-[#c9d2c3]/40 pt-3">
                 <p className="text-[9px] font-bold uppercase tracking-[0.25em] text-[#7b8a67]">
-                  თავისუფალი დროები ({formatDuration(selectedDuration || SLOT_STEP_MINUTES)})
+                  {t("availableTimes")}{formatDuration(selectedDuration || SLOT_STEP_MINUTES)})
                 </p>
                 <div className="max-h-[180px] space-y-1 overflow-y-auto pr-1">
                   {availableFormSlots.length === 0 ? (
                     <p className="py-3 text-sm font-semibold text-[#586256]">
                       {formLabel || (!selectedDateSpecialistAvailable
-                        ? "სპეციალისტი ამ დღეს ხელმისაწვდომი არ არის."
-                        : "ამ დღეს არჩეული სერვისი აღარ ეტევა.")}
+                        ? t("specialistUnavailable")
+                        : t("serviceTooLong"))}
                     </p>
                   ) : (
                     availableFormSlots.map((slot) => {
@@ -1365,7 +1354,7 @@ export function BookingAdmin() {
                             {slot.start} - {slot.end}
                           </span>
                           <span className="text-[8px] font-normal tracking-normal opacity-50">
-                            {isSelected ? "არჩეულია" : "თავისუფალია"}
+                            {isSelected ? t("selected") : t("available")}
                           </span>
                         </button>
                       );
@@ -1385,7 +1374,7 @@ export function BookingAdmin() {
                     : "w-full bg-[#151716] hover:bg-[#2f3430]"
                 }`}
               >
-                {loading ? "მუშავდება..." : editingBooking ? "განახლება" : "ჯავშნის შენახვა"}
+                {loading ? t("processing") : editingBooking ? t("update") : t("saveBooking")}
               </button>
 
               {editingBooking && (
@@ -1394,7 +1383,7 @@ export function BookingAdmin() {
                   onClick={resetForm}
                   className="border border-[#151716] px-5 py-3 text-[10px] font-bold uppercase tracking-[0.25em] text-[#151716] transition-colors hover:bg-gray-100"
                 >
-                  გაუქმება
+                  {t("cancel")}
                 </button>
               )}
             </div>
@@ -1406,15 +1395,15 @@ export function BookingAdmin() {
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.22em] text-[#7b8a67]">
-                  კალენდარი
+                  {t("calendar")}
                 </p>
-                <h2 className="text-xl font-black tracking-tight sm:text-2xl">ჯავშნების მიმოხილვა</h2>
+                <h2 className="text-xl font-black tracking-tight sm:text-2xl">{t("bookingOverview")}</h2>
               </div>
 
               <div className="grid gap-2 sm:grid-cols-[220px_auto_auto] sm:gap-3">
                 <label className="bg-[#f2f5ee] px-3 py-2 sm:px-4 sm:py-3">
                   <span className="text-[10px] font-bold text-[#7b8a67]">
-                    სპეციალისტი
+                    {t("specialist")}
                   </span>
                   <select
                     value={overviewSpecialistId}
@@ -1428,7 +1417,7 @@ export function BookingAdmin() {
                     }}
                     className="mt-1 w-full bg-transparent text-sm font-black text-[#151716] focus:outline-none"
                   >
-                    <option value="">ყველა სპეციალისტი</option>
+                    <option value="">{t("allSpecialists")}</option>
                     {specialists.map((specialist) => (
                       <option key={specialist.id} value={specialist.id}>
                         {specialist.name}
@@ -1437,11 +1426,11 @@ export function BookingAdmin() {
                   </select>
                 </label>
                 <div className="bg-[#f2f5ee] px-3 py-2 sm:px-4 sm:py-3">
-                  <p className="text-[10px] font-bold text-[#7b8a67]">დღეს</p>
+                  <p className="text-[10px] font-bold text-[#7b8a67]">{t("today")}</p>
                   <p className="mt-1 text-xl font-black sm:text-2xl">{todayBookingsCount}</p>
                 </div>
                 <div className="bg-[#f2f5ee] px-3 py-2 sm:px-4 sm:py-3">
-                  <p className="text-[10px] font-bold text-[#7b8a67]">მომავალი</p>
+                  <p className="text-[10px] font-bold text-[#7b8a67]">{t("upcoming")}</p>
                   <p className="mt-1 text-xl font-black sm:text-2xl">{upcomingBookingsCount}</p>
                 </div>
               </div>
@@ -1449,20 +1438,20 @@ export function BookingAdmin() {
 
             <div className="mt-5 flex items-center justify-between gap-3 border-b border-[#c9d2c3] pb-3 sm:mt-6">
               <h3 className="text-sm font-black uppercase tracking-wide sm:text-lg">
-                {MONTH_NAMES[scheduleMonthDate.getMonth()]} {scheduleMonthDate.getFullYear()}
+                {months[scheduleMonthDate.getMonth()]} {scheduleMonthDate.getFullYear()}
               </h3>
               <div className="flex shrink-0 gap-3 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7b8a67] sm:tracking-[0.18em]">
                 <button type="button" onClick={() => handleScheduleMonthChange("prev")}>
-                  წინა
+                  {t("previous")}
                 </button>
                 <button type="button" onClick={() => handleScheduleMonthChange("next")}>
-                  შემდეგი
+                  {t("next")}
                 </button>
               </div>
             </div>
 
             <div className="mt-3 grid grid-cols-7 text-center text-[8px] font-bold uppercase tracking-normal text-[#7b8a67]/70 sm:mt-4 sm:text-[9px] sm:tracking-wider">
-              {WEEKDAYS.map((day) => (
+              {weekdays.map((day) => (
                 <div key={day}>{day}</div>
               ))}
             </div>
@@ -1496,7 +1485,7 @@ export function BookingAdmin() {
                     ).length
                   : null;
                 const label = combined
-                  ? combinedNotice || (working === 0 ? "არავინ მუშაობს" : `${working}/${specialists.length} მუშაობს`)
+                  ? combinedNotice || (working === 0 ? t("noOneIsWorking") : t("workingCount", { working: working ?? 0, total: specialists.length }))
                   : unavailableLabel(overviewSpecialistId, date, dateStr);
                 const unavailable = combined ? working === 0 : !!label && !scheduleNotice;
                 const notice = combined ? combinedNotice : scheduleNotice;
@@ -1507,7 +1496,7 @@ export function BookingAdmin() {
                     type="button"
                     onClick={() => setSelectedScheduleDateStr(dateStr)}
                     title={label || undefined}
-                    aria-label={label ? `${dateStr} — ${label}, ${formatDuration(bookedMinutes)} დაკავებულია` : undefined}
+                    aria-label={label ? t("daySummary", { date: displayDate(dateStr, t), label, duration: formatDuration(bookedMinutes) }) : undefined}
                     className={`min-w-0 min-h-14 p-1.5 text-left transition-colors sm:min-h-20 sm:p-2 ${
                       isSelected ? "ring-2 ring-inset ring-[#151716]" : ""
                     } ${unavailable ? "bg-red-50 text-red-900 hover:bg-red-100" : notice ? "bg-gray-100 text-gray-600" : "bg-white hover:bg-[#f2f5ee]"}`}
@@ -1531,7 +1520,7 @@ export function BookingAdmin() {
                     )}
                     {(combined || !label) && (
                       <p className={`mt-1 hidden text-[10px] font-bold sm:block ${combined ? "" : "sm:mt-3"} ${unavailable ? "" : "text-[#586256]"}`}>
-                        {formatDuration(bookedMinutes)} დაკავებულია
+                        {formatDuration(bookedMinutes)} {t("booked")}
                       </p>
                     )}
                     <div className="mt-2 h-1 bg-[#dfe7d8] sm:h-1.5">
@@ -1551,14 +1540,14 @@ export function BookingAdmin() {
               <div className="mb-4 flex items-center justify-between border-b border-[#dfe6d8] pb-3">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#7b8a67]">
-                    არჩეული დღე
+                    {t("selectedDate")}
                   </p>
-                  <h3 className="mt-1 text-xl font-black">{selectedScheduleDateStr}</h3>
+                  <h3 className="mt-1 text-xl font-black">{displayDate(selectedScheduleDateStr, t)}</h3>
                 </div>
                 <p className="text-sm font-bold text-[#586256]">
-                  {selectedDayBookings.length} აქტიური
+                  {selectedDayBookings.length} {t("active")}
                   {selectedDayOverdueBookings.length
-                    ? ` / ${selectedDayOverdueBookings.length} ვადაგასული`
+                    ? t("overdueCount", { count: selectedDayOverdueBookings.length })
                     : ""}
                 </p>
               </div>
@@ -1566,7 +1555,7 @@ export function BookingAdmin() {
               <div className="space-y-2">
                 {selectedDayBookings.length === 0 ? (
                   <p className="border border-[#d9ead0] bg-[#f2f8ed] p-3 text-sm font-semibold text-green-800">
-                    ამ დღეს ჯავშნები არ არის.
+                    {t("noBookingsOnThisDate")}
                   </p>
                 ) : (
                   selectedDayBookings.map((booking) => {
@@ -1610,12 +1599,12 @@ export function BookingAdmin() {
                               </span>
                               {isOverdue ? (
                                 <span className="bg-red-600 px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.14em] text-white">
-                                  ვადაგასული
+                                  {t("overdue")}
                                 </span>
                               ) : null}
                               {isCurrent ? (
                                 <span className="bg-green-700 px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.14em] text-white">
-                                  მიმდინარე
+                                  {t("inProgress")}
                                 </span>
                               ) : null}
                             </div>
@@ -1624,9 +1613,9 @@ export function BookingAdmin() {
                             <span>
                               {specialists.find(
                                 (specialist) => specialist.id === booking.specialist_id
-                              )?.name || "სპეციალისტი არ არის"}
+                              )?.name || t("noSpecialist")}
                             </span>
-                            <span>{booking.booking_source || "არ არის"}</span>
+                            <span>{sourceName(booking.booking_source)}</span>
                             <div className="mt-2 flex flex-wrap gap-1.5">
                               {bookingServices.length ? (
                                 bookingServices.map((service) => (
@@ -1639,7 +1628,7 @@ export function BookingAdmin() {
                                 ))
                               ) : (
                                 <span className="border border-[#c9d2c3] bg-white px-2 py-1 text-[10px] font-black text-[#586256]">
-                                  სერვისი არ არის არჩეული
+                                  {t("noServiceSelected")}
                                 </span>
                               )}
                             </div>
@@ -1654,7 +1643,7 @@ export function BookingAdmin() {
                                 )
                               }
                               className="grid h-9 w-9 place-items-center text-2xl font-black leading-none text-[#586256] transition-colors hover:text-[#151716]"
-                              aria-label="ჯავშნის მოქმედებები"
+                              aria-label={t("bookingActions")}
                               aria-expanded={openBookingMenuId === booking.id}
                             >
                               ⋮
@@ -1667,14 +1656,14 @@ export function BookingAdmin() {
                                   onClick={() => startEdit(booking)}
                                   className="block w-full px-3 py-2 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-[#151716] transition-colors hover:bg-[#f2f5ee]"
                                 >
-                                  შეცვლა
+                                  {t("editLabel")}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleComplete(booking.id)}
                                   className="block w-full px-3 py-2 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-green-800 transition-colors hover:bg-[#f2f8ed]"
                                 >
-                                  შესრულდა
+                                  {t("complete")}
                                 </button>
                                 <button
                                   type="button"
@@ -1682,7 +1671,7 @@ export function BookingAdmin() {
                                   className="flex w-full items-center gap-2 px-3 py-2 text-left text-[10px] font-bold uppercase tracking-[0.14em] text-red-600 transition-colors hover:bg-red-50"
                                 >
                                   <TrashIcon />
-                                  წაშლა
+                                  {t("delete")}
                                 </button>
                               </div>
                             ) : null}
@@ -1698,22 +1687,22 @@ export function BookingAdmin() {
             <section className="border border-[#dfe6d8] bg-white p-5">
               <div className="mb-4 border-b border-[#dfe6d8] pb-3">
                 <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#7b8a67]">
-                  თავისუფალი დროები
+                  {t("availableTimesLabel")}
                 </p>
                 <h3 className="mt-1 text-xl font-black">
                   {!overviewSpecialistId
-                    ? "აირჩიე სპეციალისტი"
+                    ? t("chooseASpecialist")
                     : !selectedScheduleSpecialistAvailable
                     ? scheduleLabel
                     : selectedDayWorkdayIsOver
-                    ? "სამუშაო საათები გასულია"
+                    ? t("workingHoursHaveEnded")
                     : selectedService
-                    ? `${selectedDayFreeSlots.length} თავისუფალია ${formatDuration(selectedDuration)}-ისთვის`
-                    : "აირჩიე სერვისი"}
+                    ? t("availableCount", { count: selectedDayFreeSlots.length, duration: formatDuration(selectedDuration) })
+                    : t("chooseAService")}
                 </h3>
                 {!overviewSpecialistId ? (
                   <p className="mt-2 text-xs font-bold leading-5 text-[#586256]">
-                    თავისუფალი დროების გამოსათვლელად მიმოხილვაში აირჩიე სპეციალისტი.
+                    {t("overviewSpecialistHint")}
                   </p>
                 ) : null}
                 {selectedServices.length ? (
@@ -1726,11 +1715,11 @@ export function BookingAdmin() {
               <div className="grid grid-cols-2 gap-2">
                 {!overviewSpecialistId ? (
                   <p className="text-sm font-semibold text-[#586256]">
-                    თავისუფალი დროების გამოსათვლელად აირჩიე სპეციალისტი.
+                    {t("specialistSlotsHint")}
                   </p>
                 ) : !selectedService ? (
                   <p className="text-sm font-semibold text-[#586256]">
-                    თავისუფალი დროების გამოსათვლელად აირჩიე სერვისი.
+                    {t("serviceSlotsHint")}
                   </p>
                 ) : !selectedScheduleSpecialistAvailable ? (
                   <p className="text-sm font-semibold text-[#586256]">
@@ -1738,12 +1727,12 @@ export function BookingAdmin() {
                   </p>
                 ) : selectedDayWorkdayIsOver ? (
                   <p className="text-sm font-semibold text-[#586256]">
-                    სამუშაო საათები გასულია.
+                    {t("workingHoursHaveEndedLabel")}
                   </p>
                 ) : selectedDayFreeSlots.length === 0 ? (
                   <div className="space-y-2 sm:col-span-2">
                     <p className="text-sm font-semibold text-[#586256]">
-                      ამ დღეს არჩეული სერვისებისთვის დრო აღარ ეტევა.
+                      {t("servicesTooLong")}
                     </p>
                     {selectedDayFreeGaps.length ? (
                       <div className="grid grid-cols-2 gap-2">
@@ -1754,14 +1743,14 @@ export function BookingAdmin() {
                           >
                             <p>{gap.start} - {gap.end}</p>
                             <p className="mt-1 text-[10px] font-bold text-green-800/70">
-                              მოკლეა {formatDuration(selectedDuration)}-ისთვის
+                              {t("tooShort", { duration: formatDuration(selectedDuration) })}
                             </p>
                           </div>
                         ))}
                       </div>
                     ) : (
                       <p className="text-sm font-semibold text-[#586256]">
-                        ეს დღე სრულად დაკავებულია.
+                        {t("thisDayIsFullyBooked")}
                       </p>
                     )}
                   </div>

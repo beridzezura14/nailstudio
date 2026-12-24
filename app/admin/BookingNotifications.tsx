@@ -1,13 +1,12 @@
 "use client";
 
+import { displayDate } from "@/lib/locale";
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import type { BookingNotice } from "@/lib/booking-notifications";
 
 const soundKey = "nail-studio-admin-booking-sound";
-const dateLabel = new Intl.DateTimeFormat("ka-GE", {
-  timeZone: "Asia/Tbilisi", day: "numeric", month: "long", year: "numeric",
-});
 
 function chime(context: AudioContext | null) {
   if (context?.state !== "running") return;
@@ -38,6 +37,7 @@ interface Props {
 }
 
 export default function BookingNotifications({ ref, services, specialists }: Props) {
+  const t = useTranslations();
   const [items, setItems] = useState<BookingNotice[]>([]);
   const [sound, setSound] = useState(() => {
     try {
@@ -93,9 +93,9 @@ export default function BookingNotifications({ ref, services, specialists }: Pro
     <>
       <button
         type="button"
-        aria-label="ჯავშნების შეტყობინებების ხმა"
+        aria-label={t("bookingNotificationSound")}
         aria-pressed={sound}
-        title={sound ? "ხმის გამორთვა" : "ხმის ჩართვა"}
+        title={sound ? t("muteNotifications") : t("enableNotificationSound")}
         onClick={toggleSound}
         className="mr-2 grid w-10 place-items-center border border-[#dfe6d8] text-[#586256] transition-colors hover:border-[#151716] aria-pressed:bg-[#eef2ea]"
       >
@@ -128,13 +128,15 @@ function BookingToast({ item, services, specialist, dismiss }: {
   specialist?: string;
   dismiss: (key: string) => void;
 }) {
+  const t = useTranslations();
+
   useEffect(() => {
     const timer = window.setTimeout(() => dismiss(item.key), 8000);
     return () => window.clearTimeout(timer);
   }, [dismiss, item.key]);
 
   const created = item.kind === "created";
-  const title = created ? "ახალი ჯავშანი" : "ჯავშანი გაუქმდა";
+  const title = created ? t("newBooking") : t("bookingCancelled");
   return (
     <article
       role="status"
@@ -148,14 +150,14 @@ function BookingToast({ item, services, specialist, dismiss }: {
           <span className="size-2 rounded-full bg-current" aria-hidden="true" />
           {title}
         </h3>
-        <button type="button" aria-label="შეტყობინების დახურვა" onClick={() => dismiss(item.key)}
+        <button type="button" aria-label={t("dismissNotification")} onClick={() => dismiss(item.key)}
           className="-m-2 grid size-9 place-items-center text-xl hover:bg-black/5">×</button>
       </div>
       <p className="mt-2 font-black text-[#151716]">{item.customer}</p>
-      <p className="text-[#343a33]">{services || "სერვისი არ არის მითითებული"}</p>
-      <p className="text-xs text-[#454d43]">სპეციალისტი · {specialist || "არ არის მითითებული"}</p>
+      <p className="text-[#343a33]">{services || t("serviceNotSpecified")}</p>
+      <p className="text-xs text-[#454d43]">{t("specialistLabel")} {specialist || t("notSpecified")}</p>
       <p className="mt-2 border-t border-black/10 pt-2 text-xs font-bold tabular-nums">
-        {dateLabel.format(new Date(item.date))} · {item.time}
+        {displayDate(item.date, t)} · {item.time}
       </p>
     </article>
   );

@@ -1,13 +1,7 @@
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import LoginForm from "./LoginForm";
 
-export const metadata: Metadata = {
-  title: "ადმინში შესვლა",
-  robots: {
-    index: false,
-    follow: false,
-  },
-};
+export const generateMetadata = () => pageMetadata("/admin/login");
 
 export default function AdminLoginPage() {
   return <LoginForm />;

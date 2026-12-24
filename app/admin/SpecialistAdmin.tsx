@@ -1,5 +1,7 @@
 "use client";
 
+import { translated, displayDate } from "@/lib/locale";
+import { useTranslations, useLocale } from "next-intl";
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { showToast } from "@/lib/toast";
@@ -25,22 +27,14 @@ interface Service {
 export interface AdminSpecialist {
   id: string;
   name: string;
+  name_en: string | null;
   active: boolean;
   sort_order: number | null;
 }
 
-const weekdayOptions = [
-  { value: 1, label: "ორშ" },
-  { value: 2, label: "სამ" },
-  { value: 3, label: "ოთხ" },
-  { value: 4, label: "ხუთ" },
-  { value: 5, label: "პარ" },
-  { value: 6, label: "შაბ" },
-  { value: 0, label: "კვი" },
-];
-
 const emptyForm = {
   name: "",
+  name_en: "",
   active: true,
   sort_order: "1",
   serviceIds: [] as string[],
@@ -77,6 +71,18 @@ export function SpecialistAdmin({
   timeOffBySpecialist: TimeOffBySpecialist;
   loadError: string;
 }) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const weekdayOptions = [
+    { value: 1, label: t("mon") },
+    { value: 2, label: t("tue") },
+    { value: 3, label: t("wed") },
+    { value: 4, label: t("thu") },
+    { value: 5, label: t("fri") },
+    { value: 6, label: t("sat") },
+    { value: 0, label: t("sun") },
+  ];
+
   const { form, setForm, timeOffForm, setTimeOffForm, editingId, setEditingId, loading, setLoading } = draft;
   const today = studioDate.format(new Date());
   const earliestEnd = timeOffForm.start_date > today ? timeOffForm.start_date : today;
@@ -91,6 +97,7 @@ export function SpecialistAdmin({
     setEditingId(specialist.id);
     setForm({
       name: specialist.name,
+      name_en: specialist.name_en ?? "",
       active: specialist.active,
       sort_order: String(specialist.sort_order ?? specialists.length + 1),
       serviceIds: serviceIdsBySpecialistId[specialist.id] || [],
@@ -130,6 +137,7 @@ export function SpecialistAdmin({
       {
         id: specialistId,
         name: form.name.trim(),
+        name_en: form.name_en.trim() || null,
         active: form.active,
         sort_order: Number(form.sort_order),
       },
@@ -138,7 +146,7 @@ export function SpecialistAdmin({
 
     if (error) {
       setLoading(false);
-      showToast("შეცდომა: " + error.message, "error");
+      showToast(t("requestFailed"), "error");
       return;
     }
 
@@ -149,7 +157,7 @@ export function SpecialistAdmin({
 
     if (deleteLinksError) {
       setLoading(false);
-      showToast("შეცდომა: " + deleteLinksError.message, "error");
+      showToast(t("requestFailed"), "error");
       return;
     }
 
@@ -165,7 +173,7 @@ export function SpecialistAdmin({
 
       if (insertLinksError) {
         setLoading(false);
-        showToast("შეცდომა: " + insertLinksError.message, "error");
+        showToast(t("requestFailed"), "error");
         return;
       }
     }
@@ -177,7 +185,7 @@ export function SpecialistAdmin({
 
     if (deleteWorkingDaysError) {
       setLoading(false);
-      showToast("შეცდომა: " + deleteWorkingDaysError.message, "error");
+      showToast(t("requestFailed"), "error");
       return;
     }
 
@@ -193,13 +201,13 @@ export function SpecialistAdmin({
 
       if (insertWorkingDaysError) {
         setLoading(false);
-        showToast("შეცდომა: " + insertWorkingDaysError.message, "error");
+        showToast(t("requestFailed"), "error");
         return;
       }
     }
 
     setLoading(false);
-    showToast(editingId ? "სპეციალისტი განახლდა." : "სპეციალისტი დაემატა.", "success");
+    showToast(editingId ? t("specialistUpdated") : t("specialistAdded"), "success");
     resetForm();
   };
 
@@ -210,18 +218,18 @@ export function SpecialistAdmin({
       .eq("id", specialist.id);
 
     if (error) {
-      showToast("შეცდომა: " + error.message, "error");
+      showToast(t("requestFailed"), "error");
       return;
     }
 
     showToast(
-      specialist.active ? "სპეციალისტი დაიმალა." : "სპეციალისტი გამოჩნდა.",
+      specialist.active ? t("specialistHidden") : t("specialistIsNowVisible"),
       "success"
     );
   };
 
   const deleteSpecialist = async (specialist: AdminSpecialist) => {
-    if (!confirm(`წავშალო სპეციალისტი: ${specialist.name}?`)) return;
+    if (!confirm(t("deleteSpecialist", { name: translated(locale, specialist.name, specialist.name_en) }))) return;
 
     const { error } = await supabase
       .from("specialists")
@@ -229,29 +237,29 @@ export function SpecialistAdmin({
       .eq("id", specialist.id);
 
     if (error) {
-      showToast("შეცდომა: " + error.message, "error");
+      showToast(t("requestFailed"), "error");
       return;
     }
 
     if (editingId === specialist.id) resetForm();
-    showToast("სპეციალისტი წაიშალა.", "success");
+    showToast(t("specialistDeleted"), "success");
   };
 
   const addTimeOff = async () => {
     if (!editingId) return;
     const { start_date, end_date } = timeOffForm;
     if (!validDate(start_date) || !validDate(end_date)) {
-      showToast("სწორად მიუთითეთ დაწყებისა და დასრულების თარიღები.", "error");
+      showToast(t("enterValidStartAndEndDates"), "error");
       return;
     }
     const currentDate = studioDate.format(new Date());
     if (start_date < currentDate || end_date < currentDate) {
-      showToast("წარსული თარიღის არჩევა დაუშვებელია.", "error");
+      showToast(t("pastDateError"), "error");
       return;
     }
 
     if (end_date < start_date) {
-      showToast("დასრულების თარიღი დაწყებაზე ადრე ვერ იქნება.", "error");
+      showToast(t("timeOffOrderError"), "error");
       return;
     }
 
@@ -263,12 +271,12 @@ export function SpecialistAdmin({
     });
 
     if (error) {
-      showToast("შეცდომა: " + error.message, "error");
+      showToast(t("requestFailed"), "error");
       return;
     }
 
     setTimeOffForm({ start_date: "", end_date: "", reason: "" });
-    showToast("დასვენების პერიოდი დაემატა.", "success");
+    showToast(t("timeOffAdded"), "success");
   };
 
   const deleteTimeOff = async (id?: string) => {
@@ -277,11 +285,11 @@ export function SpecialistAdmin({
     const { error } = await supabase.from("specialist_time_off").delete().eq("id", id);
 
     if (error) {
-      showToast("შეცდომა: " + error.message, "error");
+      showToast(t("requestFailed"), "error");
       return;
     }
 
-    showToast("დასვენების პერიოდი წაიშალა.", "success");
+    showToast(t("timeOffRemoved"), "success");
   };
 
   return (
@@ -289,14 +297,14 @@ export function SpecialistAdmin({
       <div className="mb-6 flex flex-col gap-3 border-b border-[#c9d2c3] pb-5 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.3em] text-[#7b8a67]">
-            სპეციალისტები
+            {t("specialists")}
           </p>
           <h2 className="text-2xl font-black tracking-normal">
-            სპეციალისტების მართვა
+            {t("manageSpecialists")}
           </h2>
         </div>
         <p className="text-xs font-bold text-[#586256]">
-          {specialists.length} სპეციალისტი სულ
+          {t("specialistsInTotal", { count: specialists.length })}
         </p>
       </div>
 
@@ -304,193 +312,216 @@ export function SpecialistAdmin({
         <div className="mb-6 border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold leading-6 text-red-700">
           {loadError}
           <br />
-          გაუშვი <span className="font-black">supabase/add_specialists.sql</span>{" "}
-          Supabase SQL Editor-ში.
+          {t("run")} <span className="font-black">supabase/add_specialists.sql</span>{" "}
+          {t("inTheSupabaseSqlEditor")}
         </div>
       ) : null}
 
       <div className="grid gap-6 2xl:grid-cols-[420px_1fr] 2xl:gap-8">
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="grid gap-4 sm:grid-cols-[0.6fr_1fr]">
-            <label className="border-b border-[#c9d2c3] pb-2">
-              <span className="mb-1 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                რიგი
-              </span>
-              <input
-                type="number"
-                min="1"
-                required
-                value={form.sort_order}
-                onChange={(event) =>
-                  setForm({ ...form, sort_order: event.target.value })
-                }
-                className="w-full bg-transparent text-sm font-bold focus:outline-none"
-              />
-            </label>
-
-            <label className="border-b border-[#c9d2c3] pb-2">
-              <span className="mb-1 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                სახელი
-              </span>
-              <input
-                type="text"
-                required
-                value={form.name}
-                onChange={(event) => setForm({ ...form, name: event.target.value })}
-                placeholder="ნინო"
-                className="w-full bg-transparent text-sm font-bold focus:outline-none"
-              />
-            </label>
+        <form onSubmit={handleSubmit} className="catalog-form min-w-0 space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-1">
+            <fieldset>
+              <legend><span>KA</span> <b lang="ka">ქართული</b></legend>
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-[#475243]">
+                  {t("name")}
+                </span>
+                <input
+                  type="text"
+                  required
+                  lang="ka"
+                  value={form.name}
+                  onChange={(event) => setForm({ ...form, name: event.target.value })}
+                  placeholder={t("nino")}
+                  className="text-sm"
+                />
+              </label>
+            </fieldset>
+            <fieldset>
+              <legend><span>EN</span> <b lang="en">English</b></legend>
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-[#475243]">
+                  {t("name")}
+                </span>
+                <input
+                  type="text"
+                  lang="en"
+                  value={form.name_en}
+                  onChange={(event) => setForm({ ...form, name_en: event.target.value })}
+                  className="text-sm"
+                />
+              </label>
+            </fieldset>
           </div>
 
-          <div>
-            <p className="mb-2 text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-              სერვისები
-            </p>
-            <div className="grid max-h-56 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-              {services.map((service) => {
-                const isSelected = form.serviceIds.includes(service.id);
-
-                return (
-                  <button
-                    key={service.id}
-                    type="button"
-                    onClick={() => toggleService(service.id)}
-                    className={`border px-3 py-2 text-left text-xs font-black transition-colors ${
-                      isSelected
-                        ? "border-[#151716] bg-[#151716] text-white"
-                        : "border-[#dfe6d8] text-[#151716] hover:border-[#151716]"
-                    }`}
-                  >
-                    {service.title}
-                  </button>
-                );
-              })}
+          <fieldset>
+            <legend>{t("sharedSettings")}</legend>
+            <div className="grid grid-cols-[5rem_1fr] items-end gap-3">
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs font-semibold text-[#475243]">
+                  {t("order")}
+                </span>
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={form.sort_order}
+                  onChange={(event) =>
+                    setForm({ ...form, sort_order: event.target.value })
+                  }
+                  className="text-sm"
+                />
+              </label>
+              <label className="flex min-h-10 items-center gap-2 text-sm font-semibold text-[#475243]">
+                <input
+                  type="checkbox"
+                  checked={form.active}
+                  onChange={(event) => setForm({ ...form, active: event.target.checked })}
+                  className="h-4 w-4 accent-[#151716]"
+                />
+                {t("activeSpecialist")}
+              </label>
             </div>
-          </div>
-
-          <div>
-            <p className="mb-2 text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-              სამუშაო დღეები
-            </p>
-            <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
-              {weekdayOptions.map((day) => {
-                const isSelected = form.workingDays.includes(day.value);
-
-                return (
-                  <button
-                    key={day.value}
-                    type="button"
-                    onClick={() => toggleWorkingDay(day.value)}
-                    className={`border px-2 py-2 text-[10px] font-black uppercase transition-colors ${
-                      isSelected
-                        ? "border-[#151716] bg-[#151716] text-white"
-                        : "border-[#dfe6d8] text-[#586256] hover:border-[#151716]"
-                    }`}
-                  >
-                    {day.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {editingId ? (
-            <div className="border border-[#dfe6d8] bg-[#f7f8f5] p-3">
-              <p className="mb-3 text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                არ ყოფნის პერიოდი
+            <div>
+              <p className="mb-2 text-xs font-semibold text-[#475243]">
+                {t("services")}
               </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="border-b border-[#c9d2c3] pb-2">
-                  <span className="mb-1 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                    დაწყება
-                  </span>
-                  <input
-                    type="date"
-                    min={today}
-                    value={timeOffForm.start_date}
-                    onChange={(event) =>
-                      setTimeOffForm((current) => ({
-                        ...current,
-                        start_date: event.target.value,
-                      }))
-                    }
-                    className="w-full bg-transparent text-sm font-bold focus:outline-none"
-                  />
-                </label>
+              <div className="grid max-h-56 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                {services.map((service) => {
+                  const isSelected = form.serviceIds.includes(service.id);
 
-                <label className="border-b border-[#c9d2c3] pb-2">
-                  <span className="mb-1 block text-[9px] font-bold uppercase tracking-[0.2em] text-[#7b8a67]">
-                    დასრულება
-                  </span>
-                  <input
-                    type="date"
-                    min={earliestEnd}
-                    value={timeOffForm.end_date}
-                    onChange={(event) =>
-                      setTimeOffForm((current) => ({
-                        ...current,
-                        end_date: event.target.value,
-                      }))
-                    }
-                    className="w-full bg-transparent text-sm font-bold focus:outline-none"
-                  />
-                </label>
-              </div>
-
-              <input
-                type="text"
-                value={timeOffForm.reason}
-                onChange={(event) =>
-                  setTimeOffForm((current) => ({
-                    ...current,
-                    reason: event.target.value,
-                  }))
-                }
-                placeholder="მიზეზი, მაგალითად პირადი საქმე"
-                className="mt-3 w-full border-b border-[#c9d2c3] bg-transparent pb-2 text-sm font-bold focus:outline-none"
-              />
-
-              <button
-                type="button"
-                onClick={addTimeOff}
-                className="mt-3 border border-[#151716] px-4 py-2.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#151716] hover:bg-[#151716] hover:text-white"
-              >
-                დამატება
-              </button>
-
-              <div className="mt-3 space-y-2">
-                {(timeOffBySpecialist[editingId] || []).map((period) => (
-                  <div
-                    key={period.id}
-                    className="flex items-center justify-between gap-3 border border-[#dfe6d8] bg-white px-3 py-2 text-xs font-bold text-[#586256]"
-                  >
-                    <span>
-                      {period.start_date} - {period.end_date}
-                      {period.reason ? ` · ${period.reason}` : ""}
-                    </span>
+                  return (
                     <button
+                      key={service.id}
                       type="button"
-                      onClick={() => deleteTimeOff(period.id)}
-                      className="text-[10px] font-black uppercase text-red-600"
+                      onClick={() => toggleService(service.id)}
+                      className={`border px-3 py-2 text-left text-xs font-black transition-colors ${
+                        isSelected
+                          ? "border-[#151716] bg-[#151716] text-white"
+                          : "border-[#dfe6d8] text-[#151716] hover:border-[#151716]"
+                      }`}
                     >
-                      წაშლა
+                      {service.title}
                     </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
-          ) : null}
 
-          <label className="flex items-center gap-3 text-sm font-bold text-[#586256]">
-            <input
-              type="checkbox"
-              checked={form.active}
-              onChange={(event) => setForm({ ...form, active: event.target.checked })}
-              className="h-4 w-4 accent-[#151716]"
-            />
-            აქტიური სპეციალისტი
-          </label>
+            <div>
+              <p className="mb-2 text-xs font-semibold text-[#475243]">
+                {t("workingDays")}
+              </p>
+              <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+                {weekdayOptions.map((day) => {
+                  const isSelected = form.workingDays.includes(day.value);
+
+                  return (
+                    <button
+                      key={day.value}
+                      type="button"
+                      onClick={() => toggleWorkingDay(day.value)}
+                      className={`border px-2 py-2 text-[10px] font-black uppercase transition-colors ${
+                        isSelected
+                          ? "border-[#151716] bg-[#151716] text-white"
+                          : "border-[#dfe6d8] text-[#586256] hover:border-[#151716]"
+                      }`}
+                    >
+                      {day.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {editingId ? (
+              <div className="border border-[#dfe6d8] bg-[#f7f8f5] p-3">
+                <p className="mb-3 text-xs font-semibold text-[#475243]">
+                  {t("timeOff")}
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block min-w-0">
+                    <span className="mb-1 block text-xs font-semibold text-[#475243]">
+                      {t("start")}
+                    </span>
+                    <input
+                      type="date"
+                      min={today}
+                      value={timeOffForm.start_date}
+                      onChange={(event) =>
+                        setTimeOffForm((current) => ({
+                          ...current,
+                          start_date: event.target.value,
+                        }))
+                      }
+                      className="text-sm"
+                    />
+                  </label>
+
+                  <label className="block min-w-0">
+                    <span className="mb-1 block text-xs font-semibold text-[#475243]">
+                      {t("end")}
+                    </span>
+                    <input
+                      type="date"
+                      min={earliestEnd}
+                      value={timeOffForm.end_date}
+                      onChange={(event) =>
+                        setTimeOffForm((current) => ({
+                          ...current,
+                          end_date: event.target.value,
+                        }))
+                      }
+                      className="text-sm"
+                    />
+                  </label>
+                </div>
+
+                <input
+                  type="text"
+                  value={timeOffForm.reason}
+                  onChange={(event) =>
+                    setTimeOffForm((current) => ({
+                      ...current,
+                      reason: event.target.value,
+                    }))
+                  }
+                  placeholder={t("reasonEGPersonalLeave")}
+                  aria-label={t("reasonEGPersonalLeave")}
+                  className="mt-3 text-sm"
+                />
+
+                <button
+                  type="button"
+                  onClick={addTimeOff}
+                  className="mt-3 border border-[#151716] px-4 py-2.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#151716] hover:bg-[#151716] hover:text-white"
+                >
+                  {t("add")}
+                </button>
+
+                <div className="mt-3 space-y-2">
+                  {(timeOffBySpecialist[editingId] || []).map((period) => (
+                    <div
+                      key={period.id}
+                      className="flex items-center justify-between gap-3 border border-[#dfe6d8] bg-white px-3 py-2 text-xs font-bold text-[#586256]"
+                    >
+                      <span>
+                        {displayDate(period.start_date, t)} - {displayDate(period.end_date, t)}
+                        {period.reason ? ` · ${period.reason}` : ""}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => deleteTimeOff(period.id)}
+                        className="text-[10px] font-black uppercase text-red-600"
+                      >
+                        {t("delete")}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </fieldset>
 
           <div className="flex gap-2">
             <button
@@ -498,7 +529,7 @@ export function SpecialistAdmin({
               disabled={loading}
               className="bg-[#151716] px-5 py-3 text-[10px] font-bold uppercase tracking-[0.25em] text-white transition-colors hover:bg-[#2f3430] disabled:bg-[#c9d2c3]"
             >
-              {loading ? "ინახება..." : editingId ? "განახლება" : "დამატება"}
+              {loading ? t("saving") : editingId ? t("update") : t("add")}
             </button>
             {editingId ? (
               <button
@@ -506,7 +537,7 @@ export function SpecialistAdmin({
                 onClick={resetForm}
                 className="border border-[#c9d2c3] px-5 py-3 text-[10px] font-bold uppercase tracking-[0.25em] text-[#151716]"
               >
-                გაუქმება
+                {t("cancel")}
               </button>
             ) : null}
           </div>
@@ -526,8 +557,8 @@ export function SpecialistAdmin({
             const upcomingTimeOff = specialistTimeOff.find(
               (period) => period.end_date >= todayStr
             );
-            const activeReason = activeTimeOff?.reason?.trim() || "არ არის ადგილზე";
-            const upcomingReason = upcomingTimeOff?.reason?.trim() || "არ არის ადგილზე";
+            const activeReason = activeTimeOff?.reason?.trim() || t("away");
+            const upcomingReason = upcomingTimeOff?.reason?.trim() || t("away");
             const isOnVacation = specialistIsTimeOffOnDate(
               specialist.id,
               timeOffBySpecialist,
@@ -564,7 +595,7 @@ export function SpecialistAdmin({
 
                 <div>
                   <h3 className="text-base font-black text-[#151716]">
-                    {specialist.name}
+                    {translated(locale, specialist.name, specialist.name_en)}
                   </h3>
                   {isOnVacation ? (
                     <p className="mt-2 inline-block bg-[#151716] px-2 py-1 text-[9px] font-black uppercase tracking-[0.16em] text-white">
@@ -573,23 +604,23 @@ export function SpecialistAdmin({
                   ) : null}
                   {!activeTimeOff && upcomingTimeOff ? (
                     <p className="mt-2 inline-block bg-[#dfe8d5] px-2 py-1 text-[9px] font-black uppercase tracking-[0.16em] text-[#151716]">
-                      {upcomingReason}: {upcomingTimeOff.start_date} - {upcomingTimeOff.end_date}
+                      {upcomingReason}: {displayDate(upcomingTimeOff.start_date, t)} - {displayDate(upcomingTimeOff.end_date, t)}
                     </p>
                   ) : null}
                   {!isOnVacation && !worksToday ? (
                     <p className="mt-2 inline-block border border-[#c9d2c3] bg-white px-2 py-1 text-[9px] font-black uppercase tracking-[0.16em] text-[#586256]">
-                      დღეს არ მუშაობს
+                      {t("offToday")}
                     </p>
                   ) : null}
                   <p className="mt-2 text-sm leading-6 text-[#586256]">
                     {specialistServices.length
                       ? specialistServices.map((service) => service.title).join(", ")
-                      : "სერვისები არ არის არჩეული"}
+                      : t("noServicesSelected")}
                   </p>
                   <p className="mt-1 text-xs font-bold text-[#7b8a67]">
                     {workingDayLabels.length
-                      ? `სამუშაო დღეები: ${workingDayLabels.join(", ")}`
-                      : "სამუშაო დღეები არ არის არჩეული"}
+                      ? t("workingDaysList", { days: workingDayLabels.join(", ") })
+                      : t("noWorkingDaysSelected")}
                   </p>
                 </div>
 
@@ -599,21 +630,21 @@ export function SpecialistAdmin({
                     onClick={() => startEdit(specialist)}
                     className="border border-[#c9d2c3] px-3 py-2 text-[10px] font-bold text-[#151716] hover:bg-[#f2f5ee]"
                   >
-                    შეცვლა
+                    {t("editLabel")}
                   </button>
                   <button
                     type="button"
                     onClick={() => toggleActive(specialist)}
                     className="border border-[#c9d2c3] px-3 py-2 text-[10px] font-bold text-[#586256] hover:bg-[#f2f5ee]"
                   >
-                    {specialist.active ? "დამალვა" : "გამოჩენა"}
+                    {specialist.active ? t("hide") : t("show")}
                   </button>
                   <button
                     type="button"
                     onClick={() => deleteSpecialist(specialist)}
                     className="border border-transparent px-3 py-2 text-[10px] font-bold text-red-600 hover:border-red-200 hover:bg-red-50"
                   >
-                    წაშლა
+                    {t("delete")}
                   </button>
                 </div>
               </div>

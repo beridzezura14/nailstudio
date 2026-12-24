@@ -1,24 +1,11 @@
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import AboutHero from "../components/about/AboutHero";
 import AboutImageStrip from "../components/about/AboutImageStrip";
 import AboutValues from "../components/about/AboutValues";
 import Header from "../components/Header";
 import SiteFooter from "../components/SiteFooter";
 
-export const metadata: Metadata = {
-  title: "ჩვენ შესახებ",
-  description:
-    "გაიგე მეტი ფრჩხილის სტუდიის სამუშაო პროცესზე, სისუფთავის სტანდარტებზე და ზუსტ ონლაინ დაჯავშნაზე.",
-  alternates: {
-    canonical: "/about",
-  },
-  openGraph: {
-    title: "ჩვენ შესახებ | ფრჩხილის სტუდია",
-    description:
-      "სუფთა პროცესი, მშვიდი გარემო და ზუსტად დაგეგმილი ვიზიტები ფრჩხილის მოვლისთვის.",
-    url: "/about",
-  },
-};
+export const generateMetadata = () => pageMetadata("/about");
 
 export default function AboutPage() {
   return (

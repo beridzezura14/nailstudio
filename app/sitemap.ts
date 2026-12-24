@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { absoluteUrl } from "@/lib/seo";
+import { alternates } from "@/lib/seo";
 
 const routes = [
   { path: "/", priority: 1 },
@@ -8,10 +8,11 @@ const routes = [
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return routes.map((route) => ({
-    url: absoluteUrl(route.path),
+  return routes.flatMap((route) => (["ka", "en"] as const).map((locale) => ({
+    url: alternates(route.path)[locale],
+    alternates: { languages: alternates(route.path) },
     lastModified: new Date(),
     changeFrequency: "weekly",
     priority: route.priority,
-  }));
+  })));
 }

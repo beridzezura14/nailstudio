@@ -1,33 +1,37 @@
+"use client";
+
+import { useTranslations } from "next-intl";
 import Image from "next/image";
 
-const galleryItems = [
-  {
-    src: "https://images.unsplash.com/photo-1604654894610-df63bc536371?auto=format&fit=crop&w=900&q=85",
-    title: "კლასიკური მოვლა",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1610992015732-2449b76344bc?auto=format&fit=crop&w=900&q=85",
-    title: "ნაზი ფერი",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1607779097040-26e80aa78e66?auto=format&fit=crop&w=900&q=85",
-    title: "ფორმა და სიგრძე",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1608248597279-f99d160bfcbc?auto=format&fit=crop&w=900&q=85",
-    title: "გელ-ლაქი",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1604902396830-aca29e19b067?auto=format&fit=crop&w=900&q=85",
-    title: "პედიკიური",
-  },
-  {
-    src: "https://images.unsplash.com/photo-1522337660859-02fbefca4702?auto=format&fit=crop&w=900&q=85",
-    title: "დეტალი",
-  },
-];
-
 export default function GalleryGrid() {
+  const t = useTranslations();
+  const galleryItems = [
+    {
+      src: "https://images.unsplash.com/photo-1604654894610-df63bc536371?auto=format&fit=crop&w=900&q=85",
+      title: t("classicCare"),
+    },
+    {
+      src: "https://images.unsplash.com/photo-1610992015732-2449b76344bc?auto=format&fit=crop&w=900&q=85",
+      title: t("softShades"),
+    },
+    {
+      src: "https://images.unsplash.com/photo-1607779097040-26e80aa78e66?auto=format&fit=crop&w=900&q=85",
+      title: t("shapeAndLength"),
+    },
+    {
+      src: "https://images.unsplash.com/photo-1608248597279-f99d160bfcbc?auto=format&fit=crop&w=900&q=85",
+      title: t("gelPolish"),
+    },
+    {
+      src: "https://images.unsplash.com/photo-1604902396830-aca29e19b067?auto=format&fit=crop&w=900&q=85",
+      title: t("pedicure"),
+    },
+    {
+      src: "https://images.unsplash.com/photo-1522337660859-02fbefca4702?auto=format&fit=crop&w=900&q=85",
+      title: t("detail"),
+    },
+  ];
+
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {galleryItems.map((item, index) => (

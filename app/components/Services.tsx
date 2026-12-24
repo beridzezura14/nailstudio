@@ -1,6 +1,9 @@
 "use client";
 
+import { translated, durationLabel } from "@/lib/locale";
+import { useTranslations, useLocale } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LanguageSwitcher } from "./Language";
 import BookingForm from "./BookingForm";
 import MyBookings from "./MyBookings";
 import SpecialistsSection, { type Specialist } from "./SpecialistsSection";
@@ -14,20 +17,11 @@ const STORAGE_KEY = "nail-studio-selected-services";
 interface Service {
   id: string;
   title: string;
+  title_en: string | null;
   description: string | null;
+  description_en: string | null;
   price: number;
   duration_minutes: number;
-}
-
-function formatPrice(price: number) {
-  return `₾${Number(price).toLocaleString("ka-GE")}`;
-}
-
-function formatDuration(minutes: number) {
-  if (minutes < 60) return `${minutes}წთ`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest ? `${hours}სთ ${rest}წთ` : `${hours}სთ`;
 }
 
 function readStoredServiceIds() {
@@ -41,6 +35,13 @@ function readStoredServiceIds() {
 }
 
 export default function Services() {
+  const t = useTranslations();
+  const locale = useLocale();
+  function formatPrice(price: number) {
+    return `₾${Number(price).toLocaleString(locale === "en" ? "en-GB" : "ka-GE")}`;
+  }
+  const formatDuration = (minutes: number) => durationLabel(t, minutes, true);
+
   const refreshMonth = useRef<ReturnType<typeof createRefresh> | null>(null);
   const registerMonthRefresh = useCallback((request: ReturnType<typeof createRefresh> | null) => {
     refreshMonth.current = request;
@@ -53,7 +54,7 @@ export default function Services() {
     string | null
   >(null);
   const [bookingOpen, setBookingOpen] = useState(false);
-  const [loadError, setLoadError] = useState("");
+  const [loadError, setLoadError] = useState(false);
   const [selectionReady, setSelectionReady] = useState(false);
 
   const selectedServices = useMemo(
@@ -71,13 +72,13 @@ export default function Services() {
     let specialistIds: string | undefined;
     const serviceRows = createRefresh(async (signal) => {
       const { data } = await supabase.from("services")
-        .select("id, title, description, price, duration_minutes")
+        .select("id, title, title_en, description, description_en, price, duration_minutes")
         .eq("active", true).order("sort_order").abortSignal(signal).throwOnError();
       const available = new Set(data.map((service) => service.id));
       return () => {
         const stored = initialized ? null : readStoredServiceIds();
         initialized = true;
-        setLoadError("");
+        setLoadError(false);
         setServices(data);
         setSelectedServiceIds((current) => {
           const next = (stored ?? current).filter((id) => available.has(id));
@@ -86,7 +87,7 @@ export default function Services() {
         });
         setSelectionReady(true);
       };
-    }, () => setLoadError("სერვისების ჩატვირთვა ვერ მოხერხდა."));
+    }, () => setLoadError(true));
 
     const daysOff = createRefresh(async (signal) => {
       const { data } = await supabase.rpc("public_time_off").abortSignal(signal).throwOnError();
@@ -96,7 +97,7 @@ export default function Services() {
     });
     const specialistRows = createRefresh(async (signal) => {
       const { data } = await supabase.from("specialists")
-        .select("id, name").eq("active", true).order("sort_order").abortSignal(signal).throwOnError();
+        .select("id, name, name_en").eq("active", true).order("sort_order").abortSignal(signal).throwOnError();
       const ids = data.map((item) => item.id).sort().join(",");
       return () => {
         // Public time-off visibility also changes when a specialist is activated.
@@ -207,23 +208,22 @@ export default function Services() {
         <div className="mb-14 grid gap-8 md:grid-cols-[0.9fr_1.1fr] md:items-end">
           <div>
             <p className="mb-5 text-xs font-semibold uppercase tracking-[0.42em] text-[#7b8a67]">
-              სერვისები
+              {t("services")}
             </p>
 
             <h2 className="text-3xl font-black uppercase leading-[0.9] tracking-normal sm:text-4xl md:text-5xl">
-              სილამაზის მენიუ
+              {t("treatmentMenu")}
             </h2>
           </div>
 
           <p className="max-w-xl text-base leading-8 text-[#586256]">
-            მონიშნე ერთი ან რამდენიმე სერვისი. არჩევანი შენახული დარჩება და
-            დაჯავშნისას დრო ჯამურად დაითვლება.
+            {t("selectionHelp")}
           </p>
         </div>
 
         {loadError && !services.length ? (
           <p className="border border-[#c9d2c3] bg-white px-5 py-4 text-sm font-bold text-[#586256]">
-            {loadError}
+            {t("unableToLoadServices")}
           </p>
         ) : (
           <div className="border-t border-[#c9d2c3]">
@@ -243,16 +243,16 @@ export default function Services() {
 
                   <div>
                     <h3 className="text-2xl font-black uppercase tracking-normal md:text-3xl">
-                      {service.title}
+                      {translated(locale, service.title, service.title_en)}
                     </h3>
 
                     <p className="mt-4 max-w-2xl text-sm leading-7 text-[#586256]">
-                      {service.description}
+                      {translated(locale, service.description ?? "", service.description_en)}
                     </p>
                   </div>
 
                   <p className="text-sm font-bold uppercase tracking-[0.25em] text-[#68745f]">
-                    {service.duration_minutes} წთ
+                    {service.duration_minutes} {t("min")}
                   </p>
 
                   <p className="text-3xl font-black tracking-normal md:text-right">
@@ -268,7 +268,7 @@ export default function Services() {
                         : "border-[#151716] text-[#151716] hover:bg-[#151716] hover:text-white"
                     }`}
                   >
-                    {isSelected ? "არჩეულია" : "არჩევა"}
+                    {isSelected ? t("selected") : t("select")}
                   </button>
                 </div>
               );
@@ -278,19 +278,19 @@ export default function Services() {
       </div>
 
       <div hidden={bookingOpen} className="pointer-events-none fixed right-5 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-[70] flex w-[calc(100%-2.5rem)] max-w-md flex-col items-end gap-3">
-        <MyBookings />
+        <MyBookings services={services} specialists={specialists} />
       {selectedServices.length > 0 && !bookingOpen ? (
         <div className="pointer-events-auto max-h-[calc(100dvh-8rem)] w-full overflow-y-auto border border-[#c9d2c3] bg-white p-4 shadow-[0_18px_60px_rgba(21,23,22,0.18)]">
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-[10px] font-black uppercase tracking-[0.28em] text-[#7b8a67]">
-                არჩეული სერვისები
+                {t("selectedServices")}
               </p>
               <p className="mt-1 text-base font-black">
-                {selectedServices.length} სერვისი · {formatDuration(totalDuration)}
+                {t("selectedCount", { count: selectedServices.length })} {formatDuration(totalDuration)}
               </p>
               <p className="mt-1 text-xs font-bold text-[#586256]">
-                {selectedServices.map((service) => service.title).join(", ")}
+                {selectedServices.map((service) => translated(locale, service.title, service.title_en)).join(", ")}
               </p>
               <p className="mt-1 text-xs font-black text-[#151716]">
                 {formatPrice(totalPrice)}
@@ -301,7 +301,7 @@ export default function Services() {
               type="button"
               onClick={clearSelection}
               className="text-lg font-black leading-none text-[#586256] hover:text-[#151716]"
-              aria-label="არჩეული სერვისების გასუფთავება"
+              aria-label={t("clearSelectedServices")}
             >
               ×
             </button>
@@ -315,7 +315,7 @@ export default function Services() {
               }}
             className="mt-4 w-full bg-[#151716] py-3.5 text-[10px] font-black uppercase tracking-[0.28em] text-white transition-colors hover:bg-[#2f3430]"
           >
-            დაჯავშნა
+            {t("bookNow")}
           </button>
         </div>
       ) : null}
@@ -332,24 +332,27 @@ export default function Services() {
             <div className="flex items-start justify-between gap-4 border-b border-[#c9d2c3] px-4 py-3 md:px-6">
               <div>
                 <p className="text-[10px] font-black uppercase tracking-[0.28em] text-[#7b8a67]">
-                  დაჯავშნა
+                  {t("bookNow")}
                 </p>
                 <h3 className="mt-1 text-lg font-black md:text-xl">
-                  აირჩიე ვიზიტის დრო
+                  {t("chooseYourAppointmentTime")}
                 </h3>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setBookingOpen(false);
-                  setSelectedBookingSpecialistId(null);
-                }}
-                className="text-2xl font-black leading-none text-[#586256] hover:text-[#151716]"
-                aria-label="დაჯავშნის ფანჯრის დახურვა"
-              >
-                ×
-              </button>
+              <div className="flex items-center gap-2">
+                <LanguageSwitcher />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBookingOpen(false);
+                    setSelectedBookingSpecialistId(null);
+                  }}
+                  className="text-2xl font-black leading-none text-[#586256] hover:text-[#151716]"
+                  aria-label={t("closeBookingWindow")}
+                >
+                  ×
+                </button>
+              </div>
             </div>
 
             <BookingForm

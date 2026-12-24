@@ -1,14 +1,8 @@
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import AdminAuthGate from "./AdminAuthGate";
 import { BookingAdmin } from "./BookingAdmin";
 
-export const metadata: Metadata = {
-  title: "ადმინი",
-  robots: {
-    index: false,
-    follow: false,
-  },
-};
+export const generateMetadata = () => pageMetadata("/admin");
 
 export default function AdminPage() {
   return (

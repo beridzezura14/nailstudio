@@ -1,19 +1,20 @@
-export function getBookingErrorMessage({ code, message }: { code: string; message: string }) {
+import type { useTranslations } from "next-intl";
+export function getBookingErrorMessage(t: ReturnType<typeof useTranslations>, { code, message }: { code: string; message: string }) {
   if (code === "23P01") {
-    return "არჩეული დრო უკვე დაიჯავშნა. გთხოვთ, აირჩიოთ სხვა დრო.";
+    return t("bookingConflict");
   }
 
   if (code === "22023") {
-    return "გადაამოწმეთ არჩეული სერვისები, სპეციალისტი და დრო.";
+    return t("invalidBooking");
   }
 
   if (message.includes("specialist is unavailable on this date")) {
-    return "სპეციალისტი ამ თარიღზე ხელმისაწვდომი არ არის. აირჩიე სხვა დღე.";
+    return t("specialistUnavailableChooseDate");
   }
 
   if (message.includes("specialist is not working on this weekday")) {
-    return "სპეციალისტი კვირის ამ დღეს არ მუშაობს. აირჩიე სხვა დღე.";
+    return t("specialistOffChooseDate");
   }
 
-  return `შეცდომა: ${message}`;
+  return t("requestFailed");
 }

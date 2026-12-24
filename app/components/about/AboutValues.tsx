@@ -1,20 +1,25 @@
-const values = [
-  "სტერილური ინსტრუმენტები და სუფთა პროცესი",
-  "დროის ზუსტი კონტროლი სპეციალისტების მიხედვით",
-  "მშვიდი გარემო, სადაც ვიზიტი არ ჩქარდება",
-  "სერვისები, რომლებიც რეალურ ხანგრძლივობაზეა აგებული",
-];
+"use client";
+
+import { useTranslations } from "next-intl";
 
 export default function AboutValues() {
+  const t = useTranslations();
+  const values = [
+    t("sterileToolsAndACleanWorkspace"),
+    t("principleSchedule"),
+    t("principleCalm"),
+    t("enoughTimeForEveryTreatment"),
+  ];
+
   return (
     <section className="bg-white px-4 py-16 sm:px-6 md:px-10 md:py-24">
       <div className="mx-auto max-w-7xl">
         <div className="mb-10 max-w-3xl">
           <p className="mb-4 text-xs font-black uppercase tracking-[0.34em] text-[#7b8a67]">
-            როგორ ვმუშაობთ
+            {t("howWeWork")}
           </p>
           <h2 className="text-2xl font-black uppercase leading-none tracking-normal sm:text-4xl">
-            მთავარი პრინციპები
+            {t("ourPrinciples")}
           </h2>
         </div>
 

@@ -43,3 +43,117 @@ h3 {
 *{
     scroll-behavior: smooth;
 }
+
+/* The document language changes in place, including inside admin dialogs. */
+html[lang="en"] body,
+html[lang="en"] :is(h1, h2, h3, h4, .font-caps),
+.catalog-form :lang(en):is(input, textarea, b) {
+  font-family: var(--font-outfit), Arial, "Noto Sans Georgian", "Segoe UI Symbol", sans-serif;
+}
+
+html[lang="en"] body {
+  font-weight: 400;
+}
+
+html[lang="en"] :is(h1, h2, h3, h4) {
+  text-transform: none;
+  font-weight: 600;
+  line-height: 1.18 !important;
+  letter-spacing: -0.018em;
+}
+
+/* Scale the public heading sizes by 20% at their existing Tailwind breakpoints. */
+html[lang="en"] header + main :is(h1, h2) {
+  --text-sm: 1.05rem;
+  --text-lg: 1.35rem;
+  --text-2xl: 1.8rem;
+  --text-3xl: 2.25rem;
+  --text-4xl: 2.7rem;
+  --text-5xl: 3.6rem;
+  --text-6xl: 4.5rem;
+  overflow-wrap: anywhere;
+}
+
+html[lang="en"] header + main section p:has(+ h1, + h2) {
+  font-weight: 600;
+}
+
+html[lang="en"] header + main section h2 {
+  letter-spacing: normal;
+  line-height: 1.25 !important;
+}
+
+html[lang="en"] header + main section h1 {
+  font-weight: 700;
+  letter-spacing: normal;
+  line-height: 1.18 !important;
+}
+
+/* Home and About heroes, plus the About preview on the homepage. */
+html[lang="en"] header + main > section:first-child:not(:only-child) h1,
+html[lang="en"] #top main > section:nth-of-type(2) h2 {
+  --text-3xl: 2.4375rem;
+  --text-4xl: 2.9375rem;
+  --text-5xl: 3.875rem;
+}
+
+html[lang="en"] #top main > section:nth-of-type(2) h2 {
+  --text-3xl: min(2.4375rem, 11vw);
+}
+
+html[lang="en"] #top main h1 {
+  max-width: 26ch;
+  text-wrap: balance;
+}
+
+html[lang="en"] :is(nav, nav a, footer a, header a) {
+  font-weight: 500;
+}
+
+html[lang="en"] :is(button, a.border, a.bg-white, header a.px-4) {
+  font-weight: 600;
+}
+
+.catalog-form fieldset {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid #dfe6d8;
+  background: #f7f8f5;
+}
+
+.catalog-form fieldset > * + * {
+  margin-top: 0.625rem;
+}
+
+.catalog-form legend {
+  padding-inline: 0.375rem;
+  color: #364333;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.catalog-form legend span {
+  display: inline-block;
+  margin-right: 0.25rem;
+  padding: 0.125rem 0.375rem;
+  background: #586256;
+  color: white;
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+}
+
+.catalog-form :is(input:not([type="checkbox"]), textarea) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid #bbc6b5;
+  background: white;
+  color: #151716;
+}
+
+.catalog-form :is(input, textarea):focus-visible {
+  outline: 2px solid #586256;
+  outline-offset: 1px;
+}

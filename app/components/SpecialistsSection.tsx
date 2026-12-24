@@ -1,11 +1,14 @@
 "use client";
 
+import { translated } from "@/lib/locale";
+import { useTranslations, useLocale } from "next-intl";
 import Image from "next/image";
 import { type TimeOffBySpecialist, specialistIsTimeOffOnDate } from "@/lib/availability";
 
 export interface Specialist {
   id: string;
   name: string;
+  name_en: string | null;
 }
 
 function formatDateString(date: Date) {
@@ -24,6 +27,8 @@ export default function SpecialistsSection({ specialists, timeOffBySpecialist }:
   specialists: Specialist[];
   timeOffBySpecialist: TimeOffBySpecialist;
 }) {
+  const t = useTranslations();
+  const locale = useLocale();
   const todayStr = formatDateString(new Date());
 
   const handleSpecialistSelect = (specialistId: string) => {
@@ -47,16 +52,14 @@ export default function SpecialistsSection({ specialists, timeOffBySpecialist }:
         <div className="mb-12 grid gap-6 md:grid-cols-[0.85fr_1fr] md:items-end">
           <div>
             <p className="mb-4 text-xs font-black uppercase tracking-[0.34em] text-[#7b8a67]">
-              სპეციალისტები
+              {t("specialists")}
             </p>
             <h2 className="text-3xl font-black uppercase leading-none tracking-normal sm:text-4xl md:text-5xl">
-              გამოცდილება, რომელიც დეტალში ჩანს
+              {t("expertiseInEveryDetail")}
             </h2>
           </div>
           <p className="max-w-xl text-sm leading-7 text-[#586256] sm:text-base sm:leading-8">
-            თითოეული სპეციალისტი მუშაობს საკუთარ კალენდართან და იმ სერვისებთან,
-            რომელსაც რეალურად ასრულებს. დაჯავშნისას თავისუფალი დრო სწორედ ამით
-            ითვლება.
+            {t("specialistsIntro")}
           </p>
         </div>
 
@@ -79,7 +82,7 @@ export default function SpecialistsSection({ specialists, timeOffBySpecialist }:
                   type="button"
                   disabled={isOnVacation}
                   onClick={() => handleSpecialistSelect(specialist.id)}
-                  title={isOnVacation ? "მიუწვდომელია" : "არჩევა"}
+                  title={isOnVacation ? t("unavailable") : t("select")}
                   className={`group border text-left transition-all focus:outline-none focus:ring-2 focus:ring-[#151716] ${
                     isOnVacation
                       ? "cursor-not-allowed border-[#dfe6d8] bg-[#f2f5ee] opacity-70"
@@ -89,7 +92,7 @@ export default function SpecialistsSection({ specialists, timeOffBySpecialist }:
                 <div className="relative aspect-[4/5] overflow-hidden sm:aspect-[5/4]">
                   <Image
                     src={specialistImages[index % specialistImages.length]}
-                    alt={`${specialist.name} სპეციალისტი`}
+                    alt={t("specialistAlt", { name: translated(locale, specialist.name, specialist.name_en) })}
                     fill
                     sizes="(min-width: 768px) 50vw, 100vw"
                     className={`object-cover transition-transform duration-500 ${
@@ -108,18 +111,18 @@ export default function SpecialistsSection({ specialists, timeOffBySpecialist }:
                           : "translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100"
                       }`}
                     >
-                      {isOnVacation ? "მიუწვდომელია" : "არჩევა"}
+                      {isOnVacation ? t("unavailable") : t("select")}
                     </span>
                   </div>
                 </div>
                 <div className="p-5">
-                  <h3 className="text-2xl font-black">{specialist.name}</h3>
+                  <h3 className="text-2xl font-black">{translated(locale, specialist.name, specialist.name_en)}</h3>
                   <p className="mt-2 text-sm font-bold text-[#586256]">
-                    ფრჩხილის მოვლის სპეციალისტი
+                    {t("nailSpecialist")}
                   </p>
                   {isOnVacation ? (
                     <p className="mt-3 inline-block bg-[#151716] px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-white">
-                      დროებით მიუწვდომელია
+                      {t("temporarilyUnavailable")}
                     </p>
                   ) : null}
                 </div>
@@ -129,7 +132,7 @@ export default function SpecialistsSection({ specialists, timeOffBySpecialist }:
           </div>
         ) : (
           <p className="border border-[#dfe6d8] bg-white p-5 text-sm font-bold text-[#586256]">
-            სპეციალისტები ჯერ არ არის დამატებული.
+            {t("noSpecialistsHaveBeenAddedYet")}
           </p>
         )}
       </div>

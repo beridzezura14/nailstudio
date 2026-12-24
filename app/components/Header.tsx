@@ -1,17 +1,20 @@
 "use client";
 
-import Link from "next/link";
+import StudioLogo from "@/app/components/StudioLogo";
+import { useTranslations } from "next-intl";
+import { Link, LanguageSwitcher } from "@/app/components/Language";
 import { type MouseEvent, useState } from "react";
 
-const navItems = [
-  { label: "მთავარი", href: "/" },
-  { label: "სერვისები", href: "/#services" },
-  { label: "ჩვენ შესახებ", href: "/about" },
-  { label: "გალერეა", href: "/gallery" },
-  { label: "კონტაქტი", href: "/#contact" },
-];
-
 export default function Header() {
+  const t = useTranslations();
+  const navItems = [
+    { label: t("home"), href: "/" },
+    { label: t("services"), href: "/#services" },
+    { label: t("aboutUs"), href: "/about" },
+    { label: t("gallery"), href: "/gallery" },
+    { label: t("contact"), href: "/#contact" },
+  ];
+
   const [menuOpen, setMenuOpen] = useState(false);
 
   const closeMenu = () => setMenuOpen(false);
@@ -22,7 +25,7 @@ export default function Header() {
   ) => {
     closeMenu();
 
-    if (!href.startsWith("/#") || window.location.pathname !== "/") {
+    if (!href.startsWith("/#") || !["/", "/en"].includes(window.location.pathname)) {
       return;
     }
 
@@ -45,24 +48,19 @@ export default function Header() {
   return (
     <header className="sticky top-0 z-50 border-b border-[#d5ddd0]/80 bg-[#f7f8f5]/94 backdrop-blur-xl">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 md:px-10">
-        <div className="flex min-h-16 items-center justify-between gap-4">
+        <div className="flex min-h-16 items-center justify-between gap-2 sm:gap-4">
           <Link
             href="/"
             onClick={closeMenu}
             className="flex min-w-0 items-center gap-3 text-[#151716]"
-            aria-label="ფრჩხილის სტუდიის მთავარი გვერდი"
+            aria-label={t("nailStudioHomepage")}
           >
-            <span className="grid h-9 w-9 shrink-0 place-items-center border border-[#151716] bg-[#151716] text-[11px] font-black text-white">
-              N
-            </span>
-            <span className="truncate text-sm font-black uppercase">
-              NAIL STUDIO
-            </span>
+            <StudioLogo />
           </Link>
 
           <nav
             className="font-caps hidden items-center gap-5 text-[11px] font-bold uppercase text-[#586256] lg:flex xl:gap-7"
-            aria-label="მთავარი ნავიგაცია"
+            aria-label={t("mainNavigation")}
           >
             {navItems.map((item) => (
               <Link
@@ -76,13 +74,14 @@ export default function Header() {
             ))}
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <LanguageSwitcher />
             <Link
               href="/#services"
               onClick={(event) => handleNavClick(event, "/#services")}
               className="font-caps hidden border border-[#151716] bg-[#151716] px-4 py-3 text-[10px] font-black uppercase text-white transition-colors hover:bg-[#2f3430] sm:block"
             >
-              დაჯავშნა
+              {t("bookNow")}
             </Link>
 
             <button
@@ -92,7 +91,7 @@ export default function Header() {
               aria-expanded={menuOpen}
               aria-controls="mobile-menu"
             >
-              {menuOpen ? "დახურვა" : "მენიუ"}
+              {menuOpen ? t("close") : t("menu")}
             </button>
           </div>
         </div>
@@ -107,7 +106,7 @@ export default function Header() {
             <div className="border-t border-[#dfe6d8] py-3">
               <nav
                 className="font-caps grid gap-1 text-[12px] font-black uppercase text-[#151716]"
-                aria-label="მობილური ნავიგაცია"
+                aria-label={t("mobileNavigation")}
               >
                 {navItems.map((item) => (
                   <Link
@@ -124,7 +123,7 @@ export default function Header() {
                   onClick={(event) => handleNavClick(event, "/#services")}
                   className="mt-2 bg-[#151716] px-4 py-3 text-center text-white"
                 >
-                  დაჯავშნა
+                  {t("bookNow")}
                 </Link>
               </nav>
             </div>

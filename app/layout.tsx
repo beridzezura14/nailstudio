@@ -1,9 +1,17 @@
 import type { Metadata } from "next";
+import { Outfit } from "next/font/google";
 import localFont from "next/font/local";
-import { absoluteUrl, siteConfig } from "@/lib/seo";
+import { LanguageProvider } from "./components/Language";
+import { requestLocale, siteConfig } from "@/lib/seo";
 import ScrollToTop from "./components/ScrollToTop";
 import ToastHost from "./components/ToastHost";
 import "./globals.css";
+
+const outfit = Outfit({
+  subsets: ["latin"],
+  variable: "--font-outfit",
+  display: "swap",
+});
 
 const capsFont = localFont({
   src: "../public/Fonts/caps.woff2",
@@ -12,75 +20,30 @@ const capsFont = localFont({
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
-  applicationName: siteConfig.name,
-  title: {
-    default: `${siteConfig.name} | მანიკური და პედიკური თბილისში`,
-    template: `%s | ${siteConfig.name}`,
-  },
-  description: siteConfig.description,
-  keywords: [
-    "ფრჩხილის სტუდია",
-    "მანიკური თბილისი",
-    "პედიკური თბილისი",
-    "შილაკი",
-    "ფრჩხილის დაგრძელება",
-    "ფრჩხილის მოვლა",
-    "ონლაინ დაჯავშნა",
-  ],
-  alternates: {
-    canonical: "/",
-  },
-  openGraph: {
-    type: "website",
-    locale: siteConfig.locale,
-    url: "/",
-    siteName: siteConfig.name,
-    title: `${siteConfig.name} | მანიკური და პედიკური თბილისში`,
-    description: siteConfig.description,
-    images: [
-      {
-        url: absoluteUrl("/icon.png"),
-        width: 512,
-        height: 512,
-        alt: siteConfig.name,
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: `${siteConfig.name} | მანიკური და პედიკური თბილისში`,
-    description: siteConfig.description,
-    images: [absoluteUrl("/icon.png")],
-  },
-  robots: {
-    index: true,
-    follow: true,
-    googleBot: {
-      index: true,
-      follow: true,
-      "max-image-preview": "large",
-      "max-snippet": -1,
-      "max-video-preview": -1,
-    },
-  },
   icons: {
-    icon: "/icon.png",
-    shortcut: "/icon.png",
-    apple: "/icon.png",
+    icon: [
+      { url: "/logo/favicon.ico", sizes: "16x16 32x32 48x48", type: "image/x-icon" },
+      { url: "/logo/icon.png", sizes: "512x512", type: "image/png" },
+    ],
+    shortcut: "/logo/favicon.ico",
+    apple: "/logo/icon.png",
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const initial = await requestLocale();
   return (
-    <html lang="ka" className={capsFont.variable}>
+    <html lang={initial} className={`${capsFont.variable} ${outfit.variable}`}>
       <body>
-        <ScrollToTop />
-        {children}
-        <ToastHost />
+        <LanguageProvider initial={initial}>
+          <ScrollToTop />
+          {children}
+          <ToastHost />
+        </LanguageProvider>
       </body>
     </html>
   );

@@ -1,3 +1,6 @@
+"use client";
+
+import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPasswordVerifier, supabase } from "@/lib/supabase";
 import { showToast } from "@/lib/toast";
@@ -6,6 +9,7 @@ const inputClass =
   "mt-1 w-full border border-[#c9d2c3] bg-white px-3 py-2 text-base font-normal focus:outline-[#586256]";
 
 export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
+  const t = useTranslations();
   const dialog = useRef<HTMLDialogElement>(null);
   const [visible, setVisible] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -24,16 +28,16 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
     const currentPassword = String(data.get("current") ?? "");
     const password = String(data.get("password") ?? "");
     const nonce = String(data.get("nonce") ?? "").trim();
-    if (!currentPassword) return setMessage("შეიყვანეთ მიმდინარე პაროლი.");
-    if (Array.from(password).length < 8) return setMessage("პაროლი მინიმუმ 8 სიმბოლოს უნდა შეიცავდეს.");
-    if (password !== data.get("confirm")) return setMessage("პაროლები არ ემთხვევა.");
-    if (needsCode && !nonce) return setMessage("შეიყვანეთ დადასტურების კოდი.");
+    if (!currentPassword) return setMessage(t("enterYourCurrentPassword"));
+    if (Array.from(password).length < 8) return setMessage(t("useAtLeast8Characters"));
+    if (password !== data.get("confirm")) return setMessage(t("thePasswordsDoNotMatch"));
+    if (needsCode && !nonce) return setMessage(t("enterTheVerificationCode"));
 
     setLoading(true);
     setMessage("");
     try {
       const { data: { user }, error: userError } = await supabase.auth.getUser();
-      if (userError || !user?.email) return setMessage("გთხოვთ, ხელახლა შედით ანგარიშში.");
+      if (userError || !user?.email) return setMessage(t("pleaseSignInAgain"));
 
       const verifier = createPasswordVerifier();
       const check = await verifier.auth.signInWithPassword({
@@ -42,12 +46,12 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
       });
       if (check.error) {
         return setMessage(check.error.code === "invalid_credentials"
-          ? "მიმდინარე პაროლი არასწორია."
-          : "პაროლის შემოწმება ვერ მოხერხდა. მოგვიანებით სცადეთ თავიდან.");
+          ? t("theCurrentPasswordIsIncorrect")
+          : t("verifyPasswordFailed"));
       }
       const { error: signOutError } = await verifier.auth.signOut({ scope: "local" });
       if (signOutError || check.data.user.id !== user.id) {
-        return setMessage("პაროლის შემოწმება ვერ მოხერხდა. ხელახლა შედით ანგარიშში.");
+        return setMessage(t("verifyPasswordSignIn"));
       }
 
       const { error } = await supabase.auth.updateUser({
@@ -58,7 +62,7 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
       if (!error) {
         form.reset();
         dialog.current?.close();
-        showToast("პაროლი წარმატებით შეიცვალა.");
+        showToast(t("passwordChangedSuccessfully"));
         return;
       }
 
@@ -66,13 +70,13 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
         case "current_password_required":
         case "current_password_mismatch":
         case "invalid_credentials":
-          setMessage("მიმდინარე პაროლი არასწორია.");
+          setMessage(t("theCurrentPasswordIsIncorrect"));
           break;
         case "reauthentication_needed":
         case "reauth_nonce_missing": {
           const result = await supabase.auth.reauthenticate();
           if (result.error) {
-            setMessage("კოდი ვერ გაიგზავნა. ხელახლა შედით ანგარიშში და სცადეთ თავიდან.");
+            setMessage(t("verificationSendFailed"));
           } else {
             setVisible(false);
             setNeedsCode(true);
@@ -81,21 +85,21 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
         }
         case "reauthentication_not_valid":
         case "otp_expired":
-          setMessage("კოდი არასწორია ან ვადა გაუვიდა. სცადეთ თავიდან ან ხელახლა შედით ანგარიშში.");
+          setMessage(t("theCodeIsInvalidOrExpired"));
           break;
         case "same_password":
-          setMessage("ახალი პაროლი უნდა განსხვავდებოდეს მიმდინარე პაროლისგან.");
+          setMessage(t("passwordUnchanged"));
           break;
         case "weak_password":
-          setMessage("პაროლი სუსტია. აირჩიეთ უფრო ძლიერი პაროლი.");
+          setMessage(t("chooseAStrongerPassword"));
           break;
         default:
           setMessage(error.status === 401 || error.status === 403 || error.code === "session_not_found"
-            ? "გთხოვთ, ხელახლა შედით ანგარიშში."
-            : "პაროლი ვერ შეიცვალა. მოგვიანებით სცადეთ თავიდან.");
+            ? t("pleaseSignInAgain")
+            : t("passwordChangeFailed"));
       }
     } catch {
-      setMessage("შეამოწმეთ ინტერნეტთან კავშირი და სცადეთ თავიდან.");
+      setMessage(t("checkConnection"));
     } finally {
       setLoading(false);
     }
@@ -109,16 +113,16 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
       onCancel={(event) => { if (loading) event.preventDefault(); }}
       className="m-auto w-[calc(100%-2rem)] max-w-sm border border-[#dfe6d8] bg-white p-5 text-[#151716] shadow-xl backdrop:bg-black/35"
     >
-      <h2 id="password-title" className="text-lg font-black">პაროლის შეცვლა</h2>
-      <p className="mt-1 text-xs text-[#586256]">ახალი პაროლი უნდა შეიცავდეს მინიმუმ 8 სიმბოლოს.</p>
+      <h2 id="password-title" className="text-lg font-black">{t("changePassword")}</h2>
+      <p className="mt-1 text-xs text-[#586256]">{t("passwordLengthHint")}</p>
       <form onSubmit={submit} noValidate>
         <fieldset disabled={loading} className="mt-4 space-y-3 text-xs font-bold">
           {[
-            ["current", "მიმდინარე პაროლი"],
-            ["password", "ახალი პაროლი"],
-            ["confirm", "გაიმეორეთ ახალი პაროლი"],
+            ["current", t("currentPassword")],
+            ["password", t("newPassword")],
+            ["confirm", t("confirmNewPassword")],
           ].map(([name, label]) => (
-            <label key={label} className="block">
+            <label key={name} className="block">
               {label}
               <input
                 name={name}
@@ -132,21 +136,21 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
           ))}
           <label className="flex items-center gap-2 text-[#586256]">
             <input type="checkbox" checked={visible} onChange={(event) => setVisible(event.target.checked)} />
-            პაროლების ჩვენება
+            {t("showPasswords")}
           </label>
           {needsCode && (
             <label className="block" aria-live="polite">
-              შეიყვანეთ გამოგზავნილი დადასტურების კოდი
+              {t("enterTheVerificationCodeWeSent")}
               <input name="nonce" autoComplete="one-time-code" required className={inputClass} />
             </label>
           )}
           {message && <p role="alert" className="text-red-600">{message}</p>}
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={() => dialog.current?.close()} className="border border-[#dfe6d8] px-3 py-3 hover:bg-[#f2f5ee]">
-              გაუქმება
+              {t("cancel")}
             </button>
             <button type="submit" className="bg-[#151716] px-4 py-3 text-white hover:bg-[#586256] disabled:opacity-60">
-              {loading ? "მიმდინარეობს…" : "შენახვა"}
+              {loading ? t("working") : t("save")}
             </button>
           </div>
         </fieldset>

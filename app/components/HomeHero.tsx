@@ -1,6 +1,10 @@
-import Link from "next/link";
+"use client";
+
+import { useTranslations } from "next-intl";
+import { Link } from "@/app/components/Language";
 
 export default function HomeHero() {
+  const t = useTranslations();
   return (
     <section className="relative min-h-[calc(100svh-62px)] overflow-hidden border-b border-[#d5ddd0]">
       <div className="absolute inset-0">
@@ -17,21 +21,20 @@ export default function HomeHero() {
       <div className="relative mx-auto flex min-h-[calc(100svh-92px)] max-w-7xl items-end px-4 pb-10 pt-24 sm:px-6 md:px-10 md:pb-14">
         <div className="max-w-4xl text-white">
           <p className="mb-5 text-xs font-bold uppercase tracking-[0.34em] text-[#dfe8d5] sm:tracking-[0.42em]">
-            პრემიუმ ფრჩხილის მოვლა თბილისში
+            {t("premiumNailCareInTbilisi")}
           </p>
           <h1 className="max-w-4xl text-3xl font-black uppercase leading-[0.9] tracking-normal sm:text-5xl">
-            ფრჩხილის მოვლა მშვიდი, ზუსტი და სუფთა პროცესით
+            {t("heroHeadline")}
           </h1>
           <div className="mt-8 grid max-w-3xl gap-5 border-t border-white/30 pt-6 md:grid-cols-[1fr_auto] md:items-center">
             <p className="text-sm leading-7 text-white/84 sm:text-base sm:leading-8">
-              მანიკური, პედიკური, დაგრძელება და მოვლა ერთ სივრცეში. აირჩიე
-              სერვისი, სპეციალისტი და თავისუფალი დრო პირდაპირ საიტიდან.
+              {t("heroDescription")}
             </p>
             <Link
               href="#services"
               className="w-fit bg-white px-6 py-4 text-[11px] font-black uppercase tracking-[0.24em] text-[#151716] transition-colors hover:bg-[#dfe8d5]"
             >
-              დაჯავშნა
+              {t("bookNow")}
             </Link>
           </div>
         </div>
